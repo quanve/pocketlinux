@@ -2,14 +2,24 @@
 # On-device installer for the Debian chroot. Used by the PC installer and by
 # phone/bootstrap.sh (no-PC mode). Idempotent: completed stages are skipped.
 #
-#   sh install-on-phone.sh [--repair]
+#   sh install-on-phone.sh [--repair] [--no-agent] [--no-plugins] [--no-termux]
 set -u
 PL=${PL_PAYLOAD:-/data/local/tmp/pl-test}
 CH=${PL_CHROOT:-/data/linux-test/debian}
 BIN=/data/linux-test/bin
 LOG=${PL_LOG:-/data/linux-test/install.log}
 REPAIR=0
-[ "${1:-}" = "--repair" ] && REPAIR=1
+NO_AGENT=0
+NO_PLUGINS=0
+NO_TERMUX=0
+for arg in "$@"; do
+    case "$arg" in
+        --repair)     REPAIR=1 ;;
+        --no-agent)   NO_AGENT=1 ;;
+        --no-plugins) NO_PLUGINS=1 ;;
+        --no-termux)  NO_TERMUX=1 ;;
+    esac
+done
 TUX=$(stat -c %u /data/data/com.termux 2>/dev/null)
 mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
 log() { echo "[install] $*"; echo "$(date '+%F %T') $*" >>"$LOG" 2>/dev/null; }
@@ -185,7 +195,7 @@ if ! run_chroot /usr/bin/id lab >/dev/null 2>&1; then
 fi
 
 # --- stage: plugins --------------------------------------------------------
-if [ -f "$PL/plugins.tar" ]; then
+if [ "$NO_PLUGINS" = 0 ] && [ -f "$PL/plugins.tar" ]; then
     log "installing plugins"
     PLUGDIR=$CH/usr/local/lib/pocketlinux/plugins
     if [ "$REPAIR" = 1 ]; then rm -rf "$PLUGDIR"; fi
@@ -240,7 +250,7 @@ if [ -f "$CH/root/.ssh/id_ed25519.pub" ] && [ -n "$TUX" ]; then
 fi
 
 # --- stage: opencode -------------------------------------------------------
-if [ -f "$PL/opencode.tar.gz" ] || [ -f "$PL/opencode-linux-arm64.tar.gz" ]; then
+if [ "$NO_AGENT" = 0 ] && { [ -f "$PL/opencode.tar.gz" ] || [ -f "$PL/opencode-linux-arm64.tar.gz" ]; }; then
     OC_TAR=$PL/opencode.tar.gz
     [ -f "$OC_TAR" ] || OC_TAR=$PL/opencode-linux-arm64.tar.gz
     if [ "$REPAIR" = 1 ] || [ ! -x "$CH/usr/local/bin/opencode" ] || \
@@ -250,7 +260,7 @@ if [ -f "$PL/opencode.tar.gz" ] || [ -f "$PL/opencode-linux-arm64.tar.gz" ]; the
         chmod 755 "$CH/usr/local/bin/opencode"
         chown root:root "$CH/usr/local/bin/opencode"
     fi
-elif [ ! -x "$CH/usr/local/bin/opencode" ]; then
+elif [ "$NO_AGENT" = 0 ] && [ ! -x "$CH/usr/local/bin/opencode" ]; then
     log "warning: opencode payload missing; run bootstrap with --download"
 fi
 
@@ -269,7 +279,7 @@ if [ -f "$PL/service.sh" ]; then
 fi
 
 # --- stage: Termux commands ------------------------------------------------
-if [ -n "$TUX" ]; then
+if [ -n "$TUX" ] && [ "$NO_TERMUX" = 0 ]; then
     log "installing Termux commands (linux-test, pl-test, zapret-test, usb-hid-test, pcmount-test, pcumount-test)"
     for pair in "termux-linux.sh:linux-test" "termux-usb-hid.sh:usb-hid-test" "termux-zapret.sh:zapret-test" \
                 "termux-pcmount.sh:pcmount-test" "termux-pcumount.sh:pcumount-test" "termux-pl.sh:pl-test"; do

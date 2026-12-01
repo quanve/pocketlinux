@@ -499,7 +499,7 @@ fun AgentScreen(
 
     Column(Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = tab) {
-            listOf("CHAT", "NEW", "SESSIONS", "SHARE", "PC").forEachIndexed { i, label ->
+            listOf("CHAT", "NEW", "SESSIONS", "SHARE").forEachIndexed { i, label ->
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -535,21 +535,38 @@ fun AgentScreen(
                         Modifier.fillMaxSize().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        SectionCard("Chat") {
-                            Text(if (serverOk) "No session selected." else "Agent is off.")
-                            InfoText(
-                                if (serverOk) "Create a session in NEW, or pick an existing one in SESSIONS."
-                                else "Press START in the status bar above."
+                        SectionCard {
+                            Text(
+                                if (serverOk) "Start a session" else "The coding agent is off",
+                                style = MaterialTheme.typography.headlineSmall
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PrimaryButton("NEW SESSION", { tab = 1 }, Modifier.weight(1f))
-                                SecondaryButton("SESSIONS", { tab = 2 }, Modifier.weight(1f))
+                            InfoText(
+                                if (serverOk) {
+                                    "Create a session with a task, then chat with the agent " +
+                                        "in this tab. Existing sessions stay on the phone."
+                                } else {
+                                    "Start the local opencode server to create sessions and " +
+                                        "work with the agent. It runs only on this phone."
+                                }
+                            )
+                            if (serverOk) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PrimaryButton("New session", { tab = 1 }, Modifier.weight(1f))
+                                    SecondaryButton("Sessions", { tab = 2 }, Modifier.weight(1f))
+                                }
+                            } else {
+                                PrimaryButton(
+                                    if (serverBusy) "Starting…" else "Start agent",
+                                    { startServer() },
+                                    Modifier.fillMaxWidth(),
+                                    enabled = !serverBusy
+                                )
                             }
                         }
                         if (chatError.isNotBlank()) {
                             SectionCard("Server") {
                                 Text(chatError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                                SecondaryButton("START SERVER", { ensureServer(true) }, Modifier.fillMaxWidth())
+                                SecondaryButton("Start server", { ensureServer(true) }, Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -844,8 +861,6 @@ fun AgentScreen(
                 workspace = defaultWs(),
                 onToast = onToast
             )
-
-            else -> PcPanel(prefs = prefs, onToast = onToast)
         }
     }
 

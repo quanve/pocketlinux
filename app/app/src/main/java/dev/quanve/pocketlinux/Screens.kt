@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -29,24 +28,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +57,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,112 +69,62 @@ import kotlinx.coroutines.withContext
 typealias Act = (String, () -> RootShell.Out) -> Unit
 
 @Composable
-fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(
-            Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                title.uppercase(),
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold
-            )
-            content()
-        }
-    }
-}
-
-@Composable
-fun PrimaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        )
-    ) { Text(text) }
-}
-
-@Composable
-fun SecondaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier) { Text(text) }
-}
-
-@Composable
-fun InfoText(text: String) {
-    Text(
-        text,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp)
-    )
-}
-
-@Composable
 fun StatusScreen(s: Status, onRefresh: () -> Unit) {
     LazyColumn(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionCard("Device") {
-                StatusLine("Model", s.model)
-                StatusLine("Android", s.android)
-                StatusLine("Magisk", s.magisk, s.magisk != "?" && s.magisk != "none")
-                StatusLine("IP", s.ip)
-                StatusLine("Uptime", s.uptime)
-                StatusLine("Battery", s.battery)
-                StatusLine("Data", s.dataFree)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusChip(
+                    if (s.chroot) "CHROOT RUNNING" else "CHROOT STOPPED",
+                    if (s.chroot) Tone.OK else Tone.ERROR
+                )
+                StatusChip(
+                    if (s.agent == "running") "AGENT ON" else "AGENT OFF",
+                    if (s.agent == "running") Tone.OK else Tone.IDLE
+                )
             }
         }
         item {
-            SectionCard("Environment") {
-                StatusLine("Debian", s.debian.replace("Debian GNU/Linux ", ""), s.debian.startsWith("Debian"))
-                StatusLine("Chroot", if (s.chroot) "mounted" else "not mounted", s.chroot)
-                StatusLine("opencode", s.agent, s.agent == "running")
-                StatusLine("PC bridge", s.bridge, s.bridge == "running")
-                StatusLine("PC files", if (s.pc) "/mnt/pc" else "not mounted", s.pc)
+            SectionCard("This phone") {
+                KeyValueRow("Model", s.model, mono = false)
+                KeyValueRow("Android", s.android, mono = false)
+                KeyValueRow("Magisk", s.magisk, mono = false, ok = s.magisk != "?" && s.magisk != "none")
+                KeyValueRow("Storage", s.dataFree, mono = false)
+                KeyValueRow("Battery", s.battery, mono = false)
+                KeyValueRow("Uptime", s.uptime, mono = false)
+            }
+        }
+        item {
+            SectionCard("Debian environment") {
+                KeyValueRow("Debian", s.debian.replace("Debian GNU/Linux ", ""), mono = false,
+                    ok = s.debian.startsWith("Debian"))
+                KeyValueRow("Chroot", if (s.chroot) "mounted" else "not mounted",
+                    mono = false, ok = s.chroot)
+                KeyValueRow("opencode", s.agent, mono = false, ok = s.agent == "running")
+                KeyValueRow("PC bridge", s.bridge, mono = false)
+                KeyValueRow("PC files", if (s.pc) "/mnt/pc" else "not mounted", mono = false)
             }
         }
         item {
             SectionCard("Network and USB") {
-                StatusLine("Wi-Fi", s.ip, s.ip != "?")
-                StatusLine("VPN", s.vpn, s.vpn == "up")
-                StatusLine(
+                KeyValueRow("Wi-Fi", s.ip, mono = false, ok = s.ip != "?")
+                KeyValueRow("VPN", s.vpn, mono = false)
+                KeyValueRow(
                     "Zapret",
                     if (s.zapretRunning) "running · ${s.zapretMode}" else "stopped · ${s.zapretMode}",
-                    s.zapretRunning
+                    mono = false
                 )
-                StatusLine("USB", s.udc, s.udc.isNotBlank() && s.udc != "?")
-                StatusLine(
-                    "Share",
-                    s.share,
-                    when (s.share) {
-                        "local", "exported" -> true
-                        "none", "pending" -> false
-                        else -> null
-                    }
-                )
+                KeyValueRow("USB", s.udc, mono = false, ok = s.udc.isNotBlank() && s.udc != "?")
+                KeyValueRow("Share", s.share, mono = false)
             }
         }
-        item { InfoText("Use the refresh button in the top bar to update.") }
+        item {
+            TextAction("Refresh", onRefresh)
+            Spacer(Modifier.height(4.dp))
+            InfoText("Status is read from the phone; it does not change anything.")
+        }
     }
 }
 
@@ -233,32 +174,33 @@ fun ZapretScreen(s: Status, act: Act) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionCard("Zapret") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(12.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (s.zapretRunning) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.error
-                            )
+            SectionCard("Current state") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusChip(
+                        if (s.zapretRunning) "RUNNING" else "STOPPED",
+                        if (s.zapretRunning) Tone.OK else Tone.IDLE
                     )
-                    Spacer(Modifier.width(10.dp))
                     Text(
-                        if (s.zapretRunning) "running · ${s.zapretMode}" else "stopped · ${s.zapretMode}",
+                        "mode ${s.zapretMode}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = FontFamily.Monospace
                     )
                 }
+                InfoText("Mode and state refresh automatically when you return to this screen.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton("ON", { act("zapret on") { PocketLinux.zapret("on") } }, Modifier.weight(1f))
-                    SecondaryButton("OFF", { act("zapret off") { PocketLinux.zapret("off") } }, Modifier.weight(1f))
+                    PrimaryButton("Turn on", { act("zapret on") { PocketLinux.zapret("on") } }, Modifier.weight(1f))
+                    SecondaryButton("Turn off", { act("zapret off") { PocketLinux.zapret("off") } }, Modifier.weight(1f))
                 }
-                OutlinedButton(
-                    onClick = { act("zapret toggle") { PocketLinux.zapret("toggle") } },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("TOGGLE") }
-                InfoText("ON = vpn when tun0 is up, otherwise direct. Mode and state refresh automatically.")
+                SecondaryButton(
+                    "Toggle",
+                    { act("zapret toggle") { PocketLinux.zapret("toggle") } },
+                    Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -283,12 +225,23 @@ fun PcScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionCard("PC channel") {
-                Text(
-                    if (s.pc) "Mounted: /mnt/pc" else "Not mounted",
-                    color = if (s.pc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    fontFamily = FontFamily.Monospace
-                )
+            SectionCard("Connection") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusChip(
+                        if (s.pc) "MOUNTED" else "NOT MOUNTED",
+                        if (s.pc) Tone.OK else Tone.IDLE
+                    )
+                    Text(
+                        "/mnt/pc",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
                 OutlinedTextField(
                     value = host, onValueChange = { host = it },
                     label = { Text("user@host") }, singleLine = true,
@@ -307,15 +260,22 @@ fun PcScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton("MOUNT", {
+                    PrimaryButton("Mount", {
                         save()
                         act("pcmount") { PocketLinux.mount(host, port, remote) }
                     }, Modifier.weight(1f))
-                    SecondaryButton("UNMOUNT", {
+                    SecondaryButton("Unmount", {
                         act("pcumount") { PocketLinux.unmount() }
                     }, Modifier.weight(1f))
                 }
-                InfoText("The PC must run an SSH server and trust the phone key. Windows: flash/pc/windows/setup-sshd.ps1. adb is optional.")
+            }
+        }
+        item {
+            SectionCard("Requirements") {
+                InfoText(
+                    "The PC must run an SSH server and trust the phone key. " +
+                        "On Windows use pc/windows/setup-sshd.ps1. adb is optional."
+                )
             }
         }
     }
@@ -617,13 +577,52 @@ fun TerminalScreen(onToast: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionCard("Terminal") {
-                PrimaryButton("OPEN TERMUX", { openTermux(ctx) }, Modifier.fillMaxWidth())
-                SecondaryButton("COPY 'linux'", { copyClipboard(ctx, "linux"); onToast("copied: linux") }, Modifier.fillMaxWidth())
-                SecondaryButton("COPY 'cd /mnt/pc && opencode'", {
-                    copyClipboard(ctx, "cd /mnt/pc && opencode"); onToast("copied")
-                }, Modifier.fillMaxWidth())
-                InfoText("The opencode TUI lives in Termux/Debian. The app talks to it over the HTTP API on the Agent screen.")
+            InfoText(
+                "The full terminal lives in Termux. The app talks to the agent over " +
+                    "its HTTP API, so you rarely need to type commands."
+            )
+        }
+        item {
+            SectionCard("Open") {
+                ActionRow(
+                    title = "Open Termux",
+                    subtitle = "The Android terminal used by pocketlinux",
+                    leading = ">_",
+                    onClick = { openTermux(ctx) }
+                )
+            }
+        }
+        item {
+            SectionCard("Useful commands") {
+                ActionRow(
+                    title = "Enter Debian",
+                    subtitle = "linux",
+                    leading = "■",
+                    onClick = {
+                        copyClipboard(ctx, "linux")
+                        onToast("Copied: linux")
+                    }
+                )
+                HorizontalDivider()
+                ActionRow(
+                    title = "Work in the shared folder",
+                    subtitle = "cd /mnt/pc && opencode",
+                    leading = "▸",
+                    onClick = {
+                        copyClipboard(ctx, "cd /mnt/pc && opencode")
+                        onToast("Copied: cd /mnt/pc && opencode")
+                    }
+                )
+                HorizontalDivider()
+                ActionRow(
+                    title = "Repair from the terminal",
+                    subtitle = "pl-test repair",
+                    leading = "↻",
+                    onClick = {
+                        copyClipboard(ctx, "pl-test repair")
+                        onToast("Copied: pl-test repair")
+                    }
+                )
             }
         }
     }

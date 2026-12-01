@@ -7,10 +7,14 @@ BIN=${PL_BIN:-/data/linux-test/bin}
 
 echo "uid:$(id -u 2>/dev/null)"
 if [ -f "$CH/etc/debian_version" ]; then
-    echo "env:ready"
+    if [ -f "$ROOT/.debian-chroot-installed" ]; then echo "env:ready"; else echo "env:partial"; fi
     echo "debian:$(cat "$CH/etc/debian_version" 2>/dev/null)"
 else
-    if [ -d "$ROOT" ]; then echo "env:partial"; else echo "env:missing"; fi
+    if [ -d "$CH" ] && [ -n "$(ls -A "$CH" 2>/dev/null)" ]; then
+        echo "env:partial"
+    else
+        echo "env:missing"
+    fi
 fi
 [ -x "$BIN/pl-chroot" ] && echo "helpers:yes" || echo "helpers:no"
 [ -x "$CH/usr/local/bin/opencode" ] && echo "agent:yes" || echo "agent:no"
@@ -42,3 +46,6 @@ echo "battery:$(dumpsys battery 2>/dev/null | sed -n 's/.*level: //p' | head -n1
 echo "charging:$(dumpsys battery 2>/dev/null | sed -n 's/.*status: //p' | head -n1)"
 [ -d /data/data/com.termux ] && echo "termux:yes" || echo "termux:no"
 [ -f /data/linux-test/install.log ] && echo "log:yes" || echo "log:no"
+[ -f /data/adb/service.d/00-pocketlinux-test.sh ] && echo "service:yes" || echo "service:no"
+[ -d /data/linux-test/plugins-ui ] && echo "plugins:yes" || echo "plugins:no"
+[ -x /data/data/com.termux/files/usr/bin/linux-test ] && echo "termuxcmd:yes" || echo "termuxcmd:no"

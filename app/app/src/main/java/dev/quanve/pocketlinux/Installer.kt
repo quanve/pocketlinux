@@ -17,14 +17,24 @@ data class SetupStatus(
     val charging: Boolean = false,
     val termux: Boolean = false,
     val hasLog: Boolean = false,
+    val service: Boolean = false,
+    val plugins: Boolean = false,
+    val termuxCommands: Boolean = false,
     val error: String = ""
 ) {
     val freeGb: Double get() = freeMb / 1024.0
     val spaceOk: Boolean get() = freeMb <= 0 || freeMb >= 2500
     val powerOk: Boolean get() = battery < 0 || charging || battery >= 20
-    val installed: Boolean get() = env == EnvState.READY && helpers && agent
+    val installed: Boolean get() = env == EnvState.READY && helpers
     val ready: Boolean get() = root && payload != null && spaceOk && powerOk
 }
+
+/** What the user wants installed. The core Debian environment is always included. */
+data class Components(
+    val agent: Boolean = true,
+    val plugins: Boolean = true,
+    val termux: Boolean = true
+)
 
 data class InstallProgress(
     val percent: Float = 0f,
@@ -109,6 +119,9 @@ object Installer {
             charging = f("charging") == "2",
             termux = f("termux") == "yes",
             hasLog = f("log") == "yes",
+            service = f("service") == "yes",
+            plugins = f("plugins") == "yes",
+            termuxCommands = f("termuxcmd") == "yes",
             error = if (f("uid") != "0" && out.text.isNotBlank()) out.text.trim() else ""
         )
     }
@@ -117,6 +130,7 @@ object Installer {
         context: Context,
         payload: String,
         repair: Boolean = false,
+        components: Components = Components(),
         onProgress: (InstallProgress) -> Unit
     ): RootShell.Out {
         val stage = stage(context)
@@ -124,23 +138,24 @@ object Installer {
         var state = InstallProgress(running = true, title = "Starting", percent = 1f)
         onProgress(state)
         val flags = buildString {
-            append(" --payload ").append(shq(payload))
+            if (payload.isNotBlank()) append(" --payload ").append(shq(payload))
             append(" --no-app")
             if (repair) append(" --repair")
+            if (!components.agent) append(" --no-agent")
+            if (!components.plugins) append(" --no-plugins")
+            if (!components.termux) append(" --no-termux")
         }
         val out = RootShell.stream("sh $stage/bootstrap.sh$flags", 3600) { line ->
             val t = line.trim()
             if (t.isEmpty()) return@stream
-            val stage = stageOf(t)
-            if (stage != null) {
+            val step = stageOf(t)
+            if (step != null) {
                 state = state.copy(
-                    percent = stage.first,
-                    title = stage.second,
+                    percent = step.first,
+                    title = step.second,
                     detail = clean(t)
                 )
-            } else if (t.startsWith("[") && !t.contains("ERROR", true)) {
-                state = state.copy(detail = clean(t))
-            } else if (t.contains("ERROR", true)) {
+            } else if (t.startsWith("[") || t.contains("ERROR", true)) {
                 state = state.copy(detail = clean(t))
             }
             onProgress(state)
@@ -149,7 +164,7 @@ object Installer {
         state = state.copy(
             percent = if (failed) state.percent else 100f,
             title = if (failed) friendlyError(out.text) else "Installed",
-            detail = if (failed) state.detail else "Phone-lab is ready.",
+            detail = if (failed) state.detail else "pocketlinux is ready.",
             running = false,
             failed = failed,
             done = !failed

@@ -22,15 +22,21 @@ KEEP=0
 PAYLOAD=
 DO_UNINSTALL=0
 NO_APP=0
+NO_AGENT=0
+NO_PLUGINS=0
+NO_TERMUX=0
 for arg in "$@"; do
     case "$arg" in
-        --repair)    REPAIR=1 ;;
-        --uninstall) DO_UNINSTALL=1 ;;
-        --purge)     PURGE=1 ;;
-        --keep)      KEEP=1 ;;
-        --no-app)    NO_APP=1 ;;
-        --payload=*) PAYLOAD=${arg#--payload=} ;;
-        --payload)   ;;
+        --repair)     REPAIR=1 ;;
+        --uninstall)  DO_UNINSTALL=1 ;;
+        --purge)      PURGE=1 ;;
+        --keep)       KEEP=1 ;;
+        --no-app)     NO_APP=1 ;;
+        --no-agent)   NO_AGENT=1 ;;
+        --no-plugins) NO_PLUGINS=1 ;;
+        --no-termux)  NO_TERMUX=1 ;;
+        --payload=*)  PAYLOAD=${arg#--payload=} ;;
+        --payload)    ;;
         *) ;;
     esac
 done
@@ -147,8 +153,20 @@ download_payload() {
         fetch "$RELEASE/SHA256SUMS" "$PL/SHA256SUMS" || \
             log "warning: cannot download SHA256SUMS"
     fi
+    # The app bundles the scripts, and --no-app means the APK is already here.
+    bundled=0
+    [ -f "$(dirname "$0")/install-on-phone.sh" ] && bundled=1
     for item in pocketlinux-scripts.tar.gz debian-rootfs-arm64-trixie.tar.gz \
                 opencode-linux-arm64.tar.gz pocketlinux.apk; do
+        if [ "$item" = "opencode-linux-arm64.tar.gz" ] && [ "$NO_AGENT" = 1 ]; then
+            continue
+        fi
+        if [ "$item" = "pocketlinux.apk" ] && [ "$NO_APP" = 1 ]; then
+            continue
+        fi
+        if [ "$item" = "pocketlinux-scripts.tar.gz" ] && [ "$bundled" = 1 ]; then
+            continue
+        fi
         if [ "$REPAIR" = 1 ] || [ ! -f "$PL/$item" ]; then
             if ! fetch "$RELEASE/$item" "$PL/$item"; then
                 case "$item" in
@@ -244,7 +262,12 @@ uninstall() {
         die "cannot uninstall: chroot is still mounted"
     fi
     [ "$PURGE" = 1 ] && { log "removing the share image"; rm -f /data/linux-test/share.img; }
-    rm -rf "$CH" "$BIN" /data/linux-test/.debian-chroot-installed
+    if [ -f /data/local/tmp/ocserve-test.pid ]; then
+        kill "$(cat /data/local/tmp/ocserve-test.pid)" 2>/dev/null || true
+    fi
+    rm -f /data/local/tmp/ocserve-test.pid /data/local/tmp/ocserve-test.log
+    rm -rf "$CH" "$BIN" /data/linux-test/.debian-chroot-installed \
+        /data/linux-test/plugins-ui
     rm -f /data/adb/service.d/00-pocketlinux-test.sh
     if [ -n "$TUX" ]; then
         for c in linux-test pl-test zapret-test usb-hid-test pcmount-test pcumount-test; do
@@ -274,18 +297,21 @@ if [ -z "$PAYLOAD" ]; then
 fi
 [ -f "$PL/debian-rootfs.tar.gz" ] || [ -f "$PL/debian-rootfs.tar.zst" ] || \
     ls "$PL"/debian-rootfs-*.tar.* >/dev/null 2>&1 || die "rootfs payload missing in $PL"
-[ -f "$PL/opencode.tar.gz" ] || [ -f "$PL/opencode-linux-arm64.tar.gz" ] || \
-    die "opencode payload missing in $PL"
+if [ "$NO_AGENT" = 0 ]; then
+    [ -f "$PL/opencode.tar.gz" ] || [ -f "$PL/opencode-linux-arm64.tar.gz" ] || \
+        die "opencode payload missing in $PL"
+fi
 
 unpack_scripts
 [ -f "$PL/install-on-phone.sh" ] || die "install-on-phone.sh missing in the scripts archive"
 
 log "running the on-device installer"
-if [ "$REPAIR" = 1 ]; then
-    sh "$PL/install-on-phone.sh" --repair || die "installer failed"
-else
-    sh "$PL/install-on-phone.sh" || die "installer failed"
-fi
+set --
+[ "$REPAIR" = 1 ] && set -- "$@" --repair
+[ "$NO_AGENT" = 1 ] && set -- "$@" --no-agent
+[ "$NO_PLUGINS" = 1 ] && set -- "$@" --no-plugins
+[ "$NO_TERMUX" = 1 ] && set -- "$@" --no-termux
+sh "$PL/install-on-phone.sh" "$@" || die "installer failed"
 
 if [ "$NO_APP" = 1 ]; then
     log "skipping Android app (already running)"
@@ -300,7 +326,10 @@ cp "$PL/bootstrap.sh" "$BIN/bootstrap.sh" 2>/dev/null || \
 chmod 755 "$BIN/bootstrap.sh" 2>/dev/null || true
 
 log "verify"
-"$BIN/pl-chroot" /bin/bash -lc 'opencode --version' || log "warning: opencode check failed"
+"$BIN/mount-chroot.sh" >/dev/null 2>&1 || true
+if [ "$NO_AGENT" = 0 ]; then
+    "$BIN/pl-chroot" /bin/bash -lc 'opencode --version' || log "warning: opencode check failed"
+fi
 "$BIN/pl-chroot" /bin/bash -lc '. /etc/os-release; echo "Debian: $PRETTY_NAME"' || true
 "$BIN/status.sh" 2>/dev/null | sed 's/^/  /'
 

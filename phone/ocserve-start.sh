@@ -10,6 +10,10 @@ if [ ! -s "$PWFILE" ]; then
     chmod 600 "$PWFILE"
 fi
 PASS=$(cat "$PWFILE")
+# Mounts live in the caller's namespace and can disappear when the app process
+# restarts. Re-mounting is idempotent and makes the agent start reliable
+# without waiting for a reboot.
+/data/linux-test/bin/mount-chroot.sh >/dev/null 2>&1 || true
 if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
     echo "opencode server already running (pid $(cat "$PIDFILE"), port $PORT)"
     exit 0
