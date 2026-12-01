@@ -596,11 +596,11 @@ fun TerminalScreen(onToast: (String) -> Unit) {
             SectionCard("Useful commands") {
                 ActionRow(
                     title = "Enter Debian",
-                    subtitle = "linux",
+                    subtitle = "linux-test",
                     leading = "■",
                     onClick = {
-                        copyClipboard(ctx, "linux")
-                        onToast("Copied: linux")
+                        copyClipboard(ctx, "linux-test")
+                        onToast("Copied: linux-test")
                     }
                 )
                 HorizontalDivider()
