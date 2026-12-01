@@ -1,7 +1,6 @@
 package dev.quanve.phonelab
 
 import android.content.Context
-import android.content.res.AssetManager
 import org.json.JSONObject
 
 data class PluginToggle(
@@ -35,26 +34,58 @@ data class AppPlugin(
 
 object AppPlugins {
     private const val ROOT = "plugins"
+    private const val EXTERNAL = "/data/linux-test/plugins-ui"
 
     /**
-     * Reads manifests packaged from plugins/<name>/app/plugin.json into the APK
-     * assets by the syncPluginUi Gradle task. Any broken plugin is skipped so a
-     * bad manifest cannot take the whole Agent screen down.
+     * Plugins come from two places:
+     *  - assets packaged by the syncPluginUi Gradle task (plugins/<name>/app/);
+     *  - /data/linux-test/plugins-ui/<name>/plugin.json on the phone.
+     *
+     * The external directory is read through the root shell, so a plugin can be
+     * dropped in and picked up without rebuilding the APK. External definitions
+     * win over packaged ones with the same id.
      */
     fun load(context: Context): List<AppPlugin> {
+        val external = loadExternal()
+        val externalIds = external.map { it.id }.toSet()
         val assets = context.assets
         val dirs = runCatching {
             assets.list(ROOT)?.toList().orEmpty()
         }.getOrDefault(emptyList())
-        return dirs
-            .mapNotNull { dir -> runCatching { loadOne(assets, dir) }.getOrNull() }
-            .sortedBy { it.id }
+        val packaged = dirs
+            .filter { it !in externalIds }
+            .mapNotNull { dir ->
+                runCatching {
+                    val raw = assets.open("$ROOT/$dir/plugin.json")
+                        .bufferedReader().use { it.readText() }
+                    parse(dir, raw) { file ->
+                        assets.open("$ROOT/$dir/$file").bufferedReader().use { it.readText() }
+                    }
+                }.getOrNull()
+            }
+        return (external + packaged).sortedBy { it.id }
     }
 
-    private fun loadOne(assets: AssetManager, dir: String): AppPlugin? {
-        val raw = assets.open("$ROOT/$dir/plugin.json")
-            .bufferedReader()
-            .use { it.readText() }
+    private fun loadExternal(): List<AppPlugin> {
+        val listing = RootShell.run("ls -1 $EXTERNAL 2>/dev/null", 5).text
+        if (listing.isBlank()) return emptyList()
+        return listing.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith(".") }
+            .mapNotNull { dir ->
+                runCatching {
+                    val base = "$EXTERNAL/$dir"
+                    val raw = RootShell.run("cat '$base/plugin.json' 2>/dev/null", 5).text
+                    if (raw.isBlank()) return@runCatching null
+                    parse(dir, raw) { file ->
+                        RootShell.run("cat '$base/$file' 2>/dev/null", 5).text
+                    }
+                }.getOrNull()
+            }
+            .toList()
+    }
+
+    private fun parse(dir: String, raw: String, readFile: (String) -> String): AppPlugin? {
         val o = JSONObject(raw)
         val id = o.optString("id").ifBlank { dir }
         val name = o.optString("name").ifBlank { id }
@@ -63,14 +94,7 @@ object AppPlugins {
         val agent = o.optJSONObject("agent")
         val toggle = agent?.optJSONObject("toggle")?.let { t ->
             val file = t.optString("instruction")
-            val text = if (file.isBlank()) {
-                ""
-            } else {
-                assets.open("$ROOT/$dir/$file")
-                    .bufferedReader()
-                    .use { it.readText() }
-                    .trim()
-            }
+            val text = if (file.isBlank()) "" else readFile(file).trim()
             if (text.isBlank()) {
                 null
             } else {

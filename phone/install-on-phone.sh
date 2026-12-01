@@ -75,6 +75,16 @@ for f in mount-chroot.sh mount-pc.sh mount-pc-net.sh umount-pc.sh enter.sh statu
 done
 "$BIN/mount-chroot.sh" || log "warning: mount-chroot reported an error"
 
+# debootstrap's second stage probes /dev/null. The bind mount normally brings it
+# in, but a half-mounted rootfs can miss it; create the few nodes it needs.
+for node in null:1:3 zero:1:5 urandom:1:9 random:1:8; do
+    name=${node%%:*}
+    rest=${node#*:}
+    major=${rest%%:*}
+    minor=${rest##*:}
+    [ -e "$CH/dev/$name" ] || mknod -m 666 "$CH/dev/$name" c "$major" "$minor" 2>/dev/null || true
+done
+
 mkdir -p "$CH/mnt/pc" 2>/dev/null || true
 printf '#!/bin/sh\nexit 101\n' > "$CH/usr/sbin/policy-rc.d"
 chmod 755 "$CH/usr/sbin/policy-rc.d"
@@ -170,6 +180,14 @@ if [ -f "$PL/plugins.tar" ]; then
             log "plugin $name: install"
             run_chroot /bin/sh "/usr/local/lib/phone-lab/plugins/$name/install.sh" || \
                 log "plugin $name: install failed"
+        fi
+        if [ -d "$d/app" ]; then
+            # A copy for the app's hot-reload directory: drop a plugin here and
+            # it appears in the UI without rebuilding the APK.
+            UIROOT=/data/linux-test/plugins-ui
+            mkdir -p "$UIROOT/$name"
+            cp -R "$d/app/." "$UIROOT/$name/" 2>/dev/null || true
+            chown -R "${TUX:-0}:${TUX:-0}" "$UIROOT" 2>/dev/null || true
         fi
     done
 fi
