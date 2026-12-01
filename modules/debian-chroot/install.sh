@@ -4,7 +4,14 @@ cd "$(dirname "$0")/../.."
 mkdir -p logs
 serial=$(pc/check-device.sh)
 say() { printf '\n== %s\n' "$*"; }
-PL_STORAGE=${PL_STORAGE:-/storage/phone-lab}
+PL_STORAGE=${PL_STORAGE:-/storage/pocketlinux}
+if [ ! -d "$PL_STORAGE" ] && [ -d "$HOME/Disk/pocketlinux" ]; then
+    PL_STORAGE="$HOME/Disk/pocketlinux"
+fi
+# The project used to be called phone-lab; keep the existing toolchain usable.
+if [ ! -d "$PL_STORAGE" ] && [ -d /storage/phone-lab ]; then
+    PL_STORAGE=/storage/phone-lab
+fi
 if [ ! -d "$PL_STORAGE" ] && [ -d "$HOME/Disk/phone-lab" ]; then
     PL_STORAGE="$HOME/Disk/phone-lab"
 fi
@@ -19,9 +26,9 @@ find_payload() {
 }
 ROOTFS_TAR=$(find_payload debian-rootfs || true)
 OPENCODE_TAR=$(find_payload opencode-linux-arm64 || find_payload opencode || true)
-KEY=pc/phone_lab_key
-HELPERS=/tmp/phone-lab-debian-helpers.tar
-PLUGTAR=/tmp/phone-lab-plugins.tar
+KEY=pc/pocketlinux_key
+HELPERS=/tmp/pocketlinux-debian-helpers.tar
+PLUGTAR=/tmp/pocketlinux-plugins.tar
 if [ -z "$ROOTFS_TAR" ]; then
     say "rootfs tarball missing, building (this takes a while)"
     pc/build-debian-rootfs.sh
@@ -30,7 +37,7 @@ fi
 [ -f "$OPENCODE_TAR" ] || { echo "missing opencode tarball in $PL_STORAGE/build"; exit 3; }
 if [ ! -f "$KEY" ]; then
     say "SSH key missing, generating a fresh pair"
-    ssh-keygen -q -t ed25519 -N '' -C "phone-lab@$(hostname 2>/dev/null || echo pc)" -f "$KEY"
+    ssh-keygen -q -t ed25519 -N '' -C "pocketlinux@$(hostname 2>/dev/null || echo pc)" -f "$KEY"
 fi
 if [ ! -f "$KEY.pub" ]; then
     ssh-keygen -y -f "$KEY" > "$KEY.pub"
@@ -43,7 +50,7 @@ adb -s "$serial" shell svc power stayon true >/dev/null 2>&1 || true
 say "packing Debian CLI helpers"
 tar -C phone/debian -cf "$HELPERS" usr/local/sbin usr/local/bin root/.bashrc \
     root/.config/opencode/skills
-tar -C pc/bootstrap --transform 's,^,usr/local/share/phone-lab/,' \
+tar -C pc/bootstrap --transform 's,^,usr/local/share/pocketlinux/,' \
     -rf "$HELPERS" linux.sh windows.ps1
 say "packing plugins"
 tar -C plugins -cf "$PLUGTAR" .
@@ -52,7 +59,7 @@ say "pushing payload files to /data/local/tmp/pl-test"
 adb -s "$serial" shell mkdir -p /data/local/tmp/pl-test
 adb -s "$serial" push "$ROOTFS_TAR" /data/local/tmp/pl-test/debian-rootfs.tar.gz >/dev/null
 adb -s "$serial" push "$OPENCODE_TAR" /data/local/tmp/pl-test/opencode.tar.gz >/dev/null
-adb -s "$serial" push "$KEY" /data/local/tmp/pl-test/phone_lab_key >/dev/null
+adb -s "$serial" push "$KEY" /data/local/tmp/pl-test/pocketlinux_key >/dev/null
 adb -s "$serial" push "$HELPERS" /data/local/tmp/pl-test/debian-helpers.tar >/dev/null
 adb -s "$serial" push "$PLUGTAR" /data/local/tmp/pl-test/plugins.tar >/dev/null
 for f in phone/mount-chroot.sh phone/mount-pc.sh phone/mount-pc-net.sh \

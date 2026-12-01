@@ -5,7 +5,7 @@ cd "$ROOT"
 BASE=(debian hid zapret app)
 usage() {
     cat <<'EOS'
-phone-lab installer
+pocketlinux installer
   ./install.sh                  install Debian, USB HID, zapret and the app
   ./install.sh debian app       install selected components
   ./install.sh pocket           install optional pocket tools

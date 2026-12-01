@@ -5,17 +5,24 @@
 #   pc/build-release.sh --no-build      only package what already exists
 #
 # Output ($PL_STORAGE/release/<version>):
-#   phone-lab-bootstrap.sh
-#   phone-lab-scripts.tar.gz
+#   pocketlinux-bootstrap.sh
+#   pocketlinux-scripts.tar.gz
 #   debian-rootfs-arm64-trixie.tar.zst (or .tar.gz if zstd is unavailable)
 #   opencode-linux-arm64.tar.gz
-#   phone-lab.apk
+#   pocketlinux.apk
 #   SHA256SUMS
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$(pwd)
-VERSION=${PHONE_LAB_VERSION:-1.0.0}
-PL_STORAGE=${PL_STORAGE:-/storage/phone-lab}
+VERSION=${POCKETLINUX_VERSION:-1.0.0}
+PL_STORAGE=${PL_STORAGE:-/storage/pocketlinux}
+if [ ! -d "$PL_STORAGE" ] && [ -d "$HOME/Disk/pocketlinux" ]; then
+    PL_STORAGE="$HOME/Disk/pocketlinux"
+fi
+# The project used to be called phone-lab; keep the existing toolchain usable.
+if [ ! -d "$PL_STORAGE" ] && [ -d /storage/phone-lab ]; then
+    PL_STORAGE=/storage/phone-lab
+fi
 if [ ! -d "$PL_STORAGE" ] && [ -d "$HOME/Disk/phone-lab" ]; then
     PL_STORAGE="$HOME/Disk/phone-lab"
 fi
@@ -41,7 +48,7 @@ if [ "$NO_BUILD" = 0 ] && [ ! -f "$APK" ]; then
     pc/build-app.sh
 fi
 [ -f "$APK" ] || { echo "missing $APK (run pc/build-app.sh)"; exit 2; }
-cp "$APK" "$OUT/phone-lab.apk"
+cp "$APK" "$OUT/pocketlinux.apk"
 
 say "Debian rootfs"
 ROOTFS=$(find_file debian-rootfs || true)
@@ -81,21 +88,21 @@ HELPERS=$BUILD/debian-helpers.tar
 PLUGTAR=$BUILD/plugins.tar
 tar -C phone/debian -cf "$HELPERS" usr/local/sbin usr/local/bin root/.bashrc \
     root/.config/opencode/skills
-tar -C pc/bootstrap --transform 's,^,usr/local/share/phone-lab/,' \
+tar -C pc/bootstrap --transform 's,^,usr/local/share/pocketlinux/,' \
     -rf "$HELPERS" linux.sh windows.ps1
 tar -C plugins -cf "$PLUGTAR" .
 STAGE=$BUILD/scripts-stage
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp -a phone/. "$STAGE/"
 cp "$HELPERS" "$PLUGTAR" "$STAGE/"
-cp phone/bootstrap.sh "$OUT/phone-lab-bootstrap.sh"
-tar -C "$STAGE" -czf "$OUT/phone-lab-scripts.tar.gz" .
-chmod 755 "$OUT/phone-lab-bootstrap.sh"
+cp phone/bootstrap.sh "$OUT/pocketlinux-bootstrap.sh"
+tar -C "$STAGE" -czf "$OUT/pocketlinux-scripts.tar.gz" .
+chmod 755 "$OUT/pocketlinux-bootstrap.sh"
 
 say "checksums"
 ( cd "$OUT" && rm -f SHA256SUMS && \
-  sha256sum phone-lab-bootstrap.sh phone-lab-scripts.tar.gz \
-      debian-rootfs-arm64-trixie.tar.* opencode-linux-arm64.tar.gz phone-lab.apk \
+  sha256sum pocketlinux-bootstrap.sh pocketlinux-scripts.tar.gz \
+      debian-rootfs-arm64-trixie.tar.* opencode-linux-arm64.tar.gz pocketlinux.apk \
       > SHA256SUMS )
 cat "$OUT/SHA256SUMS"
 say "release is in $OUT"

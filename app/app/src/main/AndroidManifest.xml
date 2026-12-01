@@ -9,9 +9,9 @@
         android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="phone-lab test"
+        android:label="pocketlinux test"
         android:supportsRtl="true"
-        android:theme="@style/Theme.PhoneLab">
+        android:theme="@style/Theme.PocketLinux">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale"

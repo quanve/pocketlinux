@@ -2,7 +2,13 @@
 set -euo pipefail
 SUITE=${SUITE:-trixie}
 MIRROR=${MIRROR:-https://deb.debian.org/debian}
-WORK=${WORK:-/storage/phone-lab}
+WORK=${WORK:-/storage/pocketlinux}
+if [ ! -d "$WORK" ] && [ -d "$HOME/Disk/pocketlinux" ]; then
+    WORK="$HOME/Disk/pocketlinux"
+fi
+if [ ! -d "$WORK" ] && [ -d /storage/phone-lab ]; then
+    WORK=/storage/phone-lab
+fi
 if [ ! -d "$WORK" ] && [ -d "$HOME/Disk/phone-lab" ]; then
     WORK="$HOME/Disk/phone-lab"
 fi

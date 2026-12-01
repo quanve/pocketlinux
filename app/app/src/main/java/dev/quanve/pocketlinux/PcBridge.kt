@@ -1,4 +1,4 @@
-package dev.quanve.phonelab
+package dev.quanve.pocketlinux
 
 import org.json.JSONObject
 import java.io.BufferedReader

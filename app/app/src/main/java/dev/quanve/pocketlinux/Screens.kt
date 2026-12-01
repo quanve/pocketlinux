@@ -1,4 +1,4 @@
-package dev.quanve.phonelab
+package dev.quanve.pocketlinux
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -100,9 +100,15 @@ fun SectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
@@ -112,8 +118,13 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 }
 
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedButton(onClick = onClick, modifier = modifier) { Text(text) }
+fun SecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier) { Text(text) }
 }
 
 @Composable
@@ -240,11 +251,11 @@ fun ZapretScreen(s: Status, act: Act) {
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton("ON", { act("zapret on") { PhoneLab.zapret("on") } }, Modifier.weight(1f))
-                    SecondaryButton("OFF", { act("zapret off") { PhoneLab.zapret("off") } }, Modifier.weight(1f))
+                    PrimaryButton("ON", { act("zapret on") { PocketLinux.zapret("on") } }, Modifier.weight(1f))
+                    SecondaryButton("OFF", { act("zapret off") { PocketLinux.zapret("off") } }, Modifier.weight(1f))
                 }
                 OutlinedButton(
-                    onClick = { act("zapret toggle") { PhoneLab.zapret("toggle") } },
+                    onClick = { act("zapret toggle") { PocketLinux.zapret("toggle") } },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("TOGGLE") }
                 InfoText("ON = vpn when tun0 is up, otherwise direct. Mode and state refresh automatically.")
@@ -298,10 +309,10 @@ fun PcScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryButton("MOUNT", {
                         save()
-                        act("pcmount") { PhoneLab.mount(host, port, remote) }
+                        act("pcmount") { PocketLinux.mount(host, port, remote) }
                     }, Modifier.weight(1f))
                     SecondaryButton("UNMOUNT", {
-                        act("pcumount") { PhoneLab.unmount() }
+                        act("pcumount") { PocketLinux.unmount() }
                     }, Modifier.weight(1f))
                 }
                 InfoText("The PC must run an SSH server and trust the phone key. Windows: flash/pc/windows/setup-sshd.ps1. adb is optional.")
@@ -633,7 +644,7 @@ fun openTermux(ctx: Context) {
 
 fun copyClipboard(ctx: Context, text: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("phone-lab", text))
+    cm.setPrimaryClip(ClipData.newPlainText("pocketlinux", text))
 }
 
 fun openUrl(ctx: Context, url: String) {

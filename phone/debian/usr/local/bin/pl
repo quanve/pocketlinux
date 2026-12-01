@@ -1,5 +1,5 @@
 #!/bin/sh
-PLUGDIR=${PL_PLUGIN_DIR:-/usr/local/lib/phone-lab/plugins}
+PLUGDIR=${PL_PLUGIN_DIR:-/usr/local/lib/pocketlinux/plugins}
 
 run_plugin() {
     name=$1
@@ -25,7 +25,7 @@ doctor() {
     ok()   { printf '  ok    %s\n' "$*"; }
     warn() { printf '  warn  %s\n' "$*"; }
     bad()  { printf '  FAIL  %s\n' "$*"; rc=1; }
-    echo "== phone-lab doctor =="
+    echo "== pocketlinux doctor =="
     if [ -f /etc/debian_version ]; then
         ok "Debian $(cat /etc/debian_version)"
     else
@@ -126,7 +126,7 @@ case "${1:-help}" in
         ;;
     help|"")
         cat <<'EOS'
-pl - phone-lab control
+pl - pocketlinux control
   pl status
   pl doctor
   pl zapret on|off|status

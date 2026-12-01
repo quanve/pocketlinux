@@ -13,26 +13,26 @@ if (($buildFp -notlike 'realme/RMX3834/*') -and ($vendorFp -notlike 'realme/RMX3
     throw "device $serial fingerprint build=$buildFp vendor=$vendorFp, expected realme/RMX3834/*"
 }
 Write-Host "phone: $serial ($model)"
-$tmp = Join-Path $env:TEMP 'phone-lab-debian-helpers.tar'
+$tmp = Join-Path $env:TEMP 'pocketlinux-debian-helpers.tar'
 Push-Location (Join-Path $Root 'phone\debian')
 & tar.exe -cf $tmp usr/local/sbin usr/local/bin root/.bashrc root/.config/opencode/skills
 Pop-Location
-$plug = Join-Path $env:TEMP 'phone-lab-plugins.tar'
+$plug = Join-Path $env:TEMP 'pocketlinux-plugins.tar'
 Push-Location (Join-Path $Root 'plugins')
 & tar.exe -cf $plug .
 Pop-Location
-$share = Join-Path $env:TEMP 'phone-lab-share'
+$share = Join-Path $env:TEMP 'pocketlinux-share'
 Remove-Item $share -Recurse -Force -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Path (Join-Path $share 'usr/local/share/phone-lab') -Force | Out-Null
-Copy-Item (Join-Path $Root 'pc\bootstrap\linux.sh') (Join-Path $share 'usr/local/share/phone-lab\linux.sh')
-Copy-Item (Join-Path $Root 'pc\bootstrap\windows.ps1') (Join-Path $share 'usr/local/share/phone-lab\windows.ps1')
+New-Item -ItemType Directory -Path (Join-Path $share 'usr/local/share/pocketlinux') -Force | Out-Null
+Copy-Item (Join-Path $Root 'pc\bootstrap\linux.sh') (Join-Path $share 'usr/local/share/pocketlinux\linux.sh')
+Copy-Item (Join-Path $Root 'pc\bootstrap\windows.ps1') (Join-Path $share 'usr/local/share/pocketlinux\windows.ps1')
 Push-Location $share
-& tar.exe -rf $tmp usr/local/share/phone-lab
+& tar.exe -rf $tmp usr/local/share/pocketlinux
 Pop-Location
 & $Adb -s $serial shell mkdir -p /data/local/tmp/pl-test
 & $Adb -s $serial push (Join-Path $Root 'payload\debian-rootfs.tar.gz') /data/local/tmp/pl-test/debian-rootfs.tar.gz
 & $Adb -s $serial push (Join-Path $Root 'payload\opencode-linux-arm64.tar.gz') /data/local/tmp/pl-test/opencode.tar.gz
-& $Adb -s $serial push (Join-Path $Root 'keys\phone_lab_key') /data/local/tmp/pl-test/phone_lab_key
+& $Adb -s $serial push (Join-Path $Root 'keys\pocketlinux_key') /data/local/tmp/pl-test/pocketlinux_key
 & $Adb -s $serial push $tmp /data/local/tmp/pl-test/debian-helpers.tar
 & $Adb -s $serial push $plug /data/local/tmp/pl-test/plugins.tar
 $files = 'mount-chroot.sh','mount-pc.sh','mount-pc-net.sh','umount-pc.sh','enter.sh','status.sh',

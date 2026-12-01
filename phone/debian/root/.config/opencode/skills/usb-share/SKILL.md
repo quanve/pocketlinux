@@ -1,11 +1,11 @@
 ---
 name: USB share
-description: Manage the PHONELABTEST USB flash drive: mount the image, copy files, export the drive to a PC, import it back, and check status. Use when files must move between the phone and a PC without adb or a network.
+description: Manage the POCKETLINUXTEST USB flash drive: mount the image, copy files, export the drive to a PC, import it back, and check status. Use when files must move between the phone and a PC without adb or a network.
 ---
 
 # USB share
 
-The phone exposes the FAT32 image `/data/linux-test/share.img` (label `PHONELABTEST`) as
+The phone exposes the FAT32 image `/data/linux-test/share.img` (label `POCKETLINUXTEST`) as
 a normal USB flash drive. A PC sees it without adb, drivers, or networking.
 Inside Debian, use the `share` command (root is required; the agent already runs
 as root).

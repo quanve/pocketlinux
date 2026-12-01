@@ -47,7 +47,7 @@ case "${1:-help}" in
         ;;
     help|"")
         cat <<'EOS'
-pl - phone-lab
+pl - pocketlinux
   pl status                chroot/agent/share status
   pl doctor                check the installation
   pl repair                reinstall broken stages

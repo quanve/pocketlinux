@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$KeyFile = (Join-Path $PSScriptRoot '..\..\keys\phone_lab_key.pub'),
+    [string]$KeyFile = (Join-Path $PSScriptRoot '..\..\keys\pocketlinux_key.pub'),
     [switch]$UserKey
 )
 $ErrorActionPreference = 'Stop'

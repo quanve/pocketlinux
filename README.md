@@ -1,4 +1,4 @@
-# phone-lab
+# pocketlinux
 
 Turn an Android phone into a pocket Linux workstation with a Debian chroot, an
 opencode agent, USB HID keyboard/mouse, a PC bridge, and a USB flash-drive mode.
@@ -13,7 +13,7 @@ Magisk modules; the ROM and the vendor partition are not modified.
 - **PC bridge**: run commands on a Linux or Windows PC from the phone over the
   shared network; bootstrap it with USB HID when there is no network.
 - **USB HID**: type text and move the mouse on a connected PC.
-- **USB share**: expose a FAT32 image as a normal `PHONELAB` flash drive, with
+- **USB share**: expose a FAT32 image as a normal `POCKETLINUX` flash drive, with
   MTP and adb restored automatically on import.
 - **zapret control** for a separately installed zapret Magisk module.
 - **Plugins**: add a command, an agent skill, a prompt mode, or app UI without
@@ -33,13 +33,25 @@ Magisk modules; the ROM and the vendor partition are not modified.
 ## Quick start
 
 ```sh
-git clone https://github.com/quanve/pocketlinux.git phone-lab
-cd phone-lab
+git clone https://github.com/quanve/pocketlinux.git pocketlinux
+cd pocketlinux
 ./install.sh
 ```
 
 `./install.sh` installs the Debian chroot, USB HID helpers, the zapret wrapper,
 and the Android app. It builds the app first if the APK is missing.
+
+### Install from the app (no PC, no commands)
+
+Open the app and use the **Setup** screen. It checks root, the installation
+files, free space and the battery, then installs everything with one **INSTALL**
+button. The screen shows a plain-language progress bar and the phone stays awake.
+The same screen offers **Repair** and **Uninstall**, and it opens automatically
+on a phone where the environment is not installed yet.
+
+The installer scripts are bundled in the APK, so the app does not need Termux or
+a network connection when the release files are already on the phone
+(`Download/pocketlinux-test`, `/data/local/tmp/pl-test`, …).
 
 ### On-device install without a PC
 
@@ -47,7 +59,7 @@ A release can carry all payloads, so the phone installs itself with one command
 from Termux (root required):
 
 ```sh
-curl -fsSL https://github.com/quanve/pocketlinux/releases/latest/download/phone-lab-bootstrap.sh \
+curl -fsSL https://github.com/quanve/pocketlinux/releases/latest/download/pocketlinux-bootstrap.sh \
   | su -c sh
 ```
 
@@ -57,9 +69,9 @@ installs the chroot and the APK, and keeps stage markers so a re-run continues
 where it stopped. Useful variants:
 
 ```sh
-su -c 'sh /data/local/tmp/pl/bootstrap.sh --payload /data/local/tmp/pl'
-su -c 'sh /data/local/tmp/pl/bootstrap.sh --repair'
-su -c 'sh /data/local/tmp/pl/bootstrap.sh --uninstall'
+su -c 'sh /data/local/tmp/pl-test/bootstrap.sh --payload /data/local/tmp/pl-test'
+su -c 'sh /data/linux-test/bin/bootstrap.sh --repair --payload /data/local/tmp/pl-test'
+su -c 'sh /data/linux-test/bin/bootstrap.sh --uninstall'
 ```
 
 Then connect the PC:
@@ -109,8 +121,9 @@ The same components can be managed directly:
 
 The opencode arm64 release is expected at
 `$PL_STORAGE/build/opencode-linux-arm64.tar.gz` (`PL_STORAGE` defaults to
-`/storage/phone-lab` or `~/Disk/phone-lab`). Override `PL_STORAGE` to use another
-location.
+`/storage/pocketlinux` or `~/Disk/pocketlinux`, falling back to the existing
+`/storage/phone-lab` / `~/Disk/phone-lab` directory). Override `PL_STORAGE` to
+use another location.
 
 ### Android app
 
@@ -174,7 +187,7 @@ The bridge is installed as a boot service and listens on the phone at
 
 ## USB share
 
-The share is a 4 GB FAT32 image at `/data/linux/share.img`, label `PHONELAB`.
+The share is a 4 GB FAT32 image at `/data/linux/share.img`, label `POCKETLINUX`.
 Only one side writes at a time:
 
 ```sh
@@ -217,7 +230,7 @@ To add a feature:
 3. Add `skill/SKILL.md` if the agent should discover it.
 4. Run `./install.sh debian` again to deploy plugins and skills.
 
-Plugins are installed to `/usr/local/lib/phone-lab/plugins/<name>` inside the
+Plugins are installed to `/usr/local/lib/pocketlinux/plugins/<name>` inside the
 chroot. Skills are installed to `/root/.config/opencode/skills/<name>`.
 
 ### App UI extensions
@@ -275,7 +288,7 @@ The flash kit is a self-contained copy for a PC without git:
 ```
 
 It regenerates `flash/` from the sources, refreshes `CHECKSUMS.txt`, and writes
-`$PL_STORAGE/images/phone-lab-flash.zip`. The generated `flash/phone`,
+`$PL_STORAGE/images/pocketlinux-flash.zip`. The generated `flash/phone`,
 `flash/termux`, `flash/plugins`, and payload files are not tracked in git.
 
 Linux PC:
@@ -308,10 +321,10 @@ install.sh        unified installer
 ## Security
 
 - The app receives permanent root in Magisk. Install it only on your own phone.
-- Private keys (`pc/phone_lab_key`, `flash/keys/phone_lab_key`) are ignored by
+- Private keys (`pc/pocketlinux_key`, `flash/keys/pocketlinux_key`) are ignored by
   git. Never publish them.
 - The opencode server binds to `127.0.0.1` and uses basic auth. The password is
-  stored in `/data/linux/debian/root/.config/phone-lab/server-password`.
+  stored in `/data/linux/debian/root/.config/pocketlinux/server-password`.
 - The PC bridge listens on the local network. Use it only on trusted networks.
 - Destructive agent actions require explicit confirmation.
 

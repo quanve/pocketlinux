@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pcsh — run commands on the PC connected to the phone-lab bridge.
+"""pcsh — run commands on the PC connected to the pocketlinux bridge.
 
 Usage (inside the Debian chroot):
     pcsh status
@@ -18,7 +18,7 @@ import sys
 
 CTL_PORT = int(os.environ.get("PL_PC_CTL_PORT", "4455"))
 CTL = ("127.0.0.1", CTL_PORT)
-SHARE = "/usr/local/share/phone-lab"
+SHARE = "/usr/local/share/pocketlinux"
 
 
 def request(req, timeout=5.0):

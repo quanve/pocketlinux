@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-PL_STORAGE=${PL_STORAGE:-/storage/phone-lab}
+PL_STORAGE=${PL_STORAGE:-/storage/pocketlinux}
+if [ ! -d "$PL_STORAGE" ] && [ -d "$HOME/Disk/pocketlinux" ]; then
+    PL_STORAGE="$HOME/Disk/pocketlinux"
+fi
+# The project used to be called phone-lab; keep the existing toolchain usable.
+if [ ! -d "$PL_STORAGE" ] && [ -d /storage/phone-lab ]; then
+    PL_STORAGE=/storage/phone-lab
+fi
 if [ ! -d "$PL_STORAGE" ] && [ -d "$HOME/Disk/phone-lab" ]; then
     PL_STORAGE="$HOME/Disk/phone-lab"
 fi

@@ -1,16 +1,16 @@
 #!/system/bin/sh
-# phone-lab one-button installer, runs on the phone itself (root + Termux).
+# pocketlinux one-button installer, runs on the phone itself (root + Termux).
 #
-#   curl -fsSL <release>/phone-lab-bootstrap.sh | su -c sh
+#   curl -fsSL <release>/pocketlinux-bootstrap.sh | su -c sh
 #
 # or, with payloads already on the phone:
 #   su -c 'sh /data/local/tmp/pl-test/bootstrap.sh --payload /data/local/tmp/pl-test'
 #
 # Stages are idempotent; use --repair to redo the broken stages.
 set -u
-VERSION=${PHONE_LAB_VERSION:-1.0.0}
-RELEASE=${PHONE_LAB_RELEASE:-https://github.com/quanve/pocketlinux/releases/download/v$VERSION}
-WORK=${PL_WORK:-/data/local/tmp/phone-lab-test}
+VERSION=${POCKETLINUX_VERSION:-1.0.0}
+RELEASE=${POCKETLINUX_RELEASE:-https://github.com/quanve/pocketlinux/releases/download/v$VERSION}
+WORK=${PL_WORK:-/data/local/tmp/pocketlinux-test}
 PL=${PL_PAYLOAD:-$WORK/payload}
 LOG=${PL_LOG:-/data/linux-test/install.log}
 CH=${PL_CHROOT:-/data/linux-test/debian}
@@ -21,12 +21,14 @@ PURGE=0
 KEEP=0
 PAYLOAD=
 DO_UNINSTALL=0
+NO_APP=0
 for arg in "$@"; do
     case "$arg" in
         --repair)    REPAIR=1 ;;
         --uninstall) DO_UNINSTALL=1 ;;
         --purge)     PURGE=1 ;;
         --keep)      KEEP=1 ;;
+        --no-app)    NO_APP=1 ;;
         --payload=*) PAYLOAD=${arg#--payload=} ;;
         --payload)   ;;
         *) ;;
@@ -54,7 +56,8 @@ if [ -d "$TUX_DIR/files/usr/bin" ]; then
 fi
 export PATH
 
-free_mb() { df -Pm /data 2>/dev/null | awk 'NR==2{print $4}'; }
+# toybox df has no -m on Android; ask for 1K blocks and convert.
+free_mb() { df -Pk /data 2>/dev/null | awk 'NR==2{print int($4/1024)}'; }
 
 # ---------------------------------------------------------------- preflight
 preflight() {
@@ -144,8 +147,8 @@ download_payload() {
         fetch "$RELEASE/SHA256SUMS" "$PL/SHA256SUMS" || \
             log "warning: cannot download SHA256SUMS"
     fi
-    for item in phone-lab-scripts.tar.gz debian-rootfs-arm64-trixie.tar.gz \
-                opencode-linux-arm64.tar.gz phone-lab.apk; do
+    for item in pocketlinux-scripts.tar.gz debian-rootfs-arm64-trixie.tar.gz \
+                opencode-linux-arm64.tar.gz pocketlinux.apk; do
         if [ "$REPAIR" = 1 ] || [ ! -f "$PL/$item" ]; then
             if ! fetch "$RELEASE/$item" "$PL/$item"; then
                 case "$item" in
@@ -175,7 +178,22 @@ download_payload() {
 }
 
 unpack_scripts() {
-    tar=$PL/phone-lab-scripts.tar.gz
+    # The app stages the scripts next to this bootstrap, so a no-PC install can
+    # reuse them without downloading or unpacking a release archive.
+    here=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+    if [ -n "$here" ] && [ -f "$here/install-on-phone.sh" ]; then
+        log "using bundled scripts from $here"
+        for f in "$here"/*; do
+            [ -f "$f" ] && cp "$f" "$PL/$(basename "$f")" 2>/dev/null || true
+        done
+        chmod 755 "$PL"/*.sh "$PL/pl-chroot" 2>/dev/null || true
+        return 0
+    fi
+    if [ -f "$PL/install-on-phone.sh" ] && [ -f "$PL/pl-chroot" ]; then
+        log "using unpacked scripts in $PL"
+        return 0
+    fi
+    tar=$PL/pocketlinux-scripts.tar.gz
     [ -f "$tar" ] || die "scripts archive missing: $tar"
     log "unpacking scripts"
     rm -rf "$WORK/scripts"
@@ -202,32 +220,41 @@ install_app() {
         log "warning: pm install failed; install the APK manually"
         return 0
     fi
-    uid=$(pm list packages --user 0 -U dev.quanve.phonelab.test 2>/dev/null \
+    uid=$(pm list packages --user 0 -U dev.quanve.pocketlinux.test 2>/dev/null \
         | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
     if [ -n "$uid" ]; then
         log "app uid: $uid"
         magisk --sqlite "INSERT OR REPLACE INTO policies (uid,policy,until,logging,notification) VALUES ($uid,2,0,1,1);" \
             >/dev/null 2>&1 || \
-            log "warning: grant root to phone-lab manually in Magisk (uid $uid)"
+            log "warning: grant root to pocketlinux manually in Magisk (uid $uid)"
     fi
-    am force-stop dev.quanve.phonelab.test >/dev/null 2>&1 || true
+    am force-stop dev.quanve.pocketlinux.test >/dev/null 2>&1 || true
 }
 
 # ---------------------------------------------------------------- uninstall
 uninstall() {
-    log "uninstalling phone-lab"
+    log "uninstalling pocketlinux"
+    # Unmount the chroot before deleting it: rm -rf on a bind-mounted /dev would
+    # delete Android's device nodes.
+    grep " $CH" /proc/mounts 2>/dev/null | awk '{print $2}' | sort -r | \
+        while IFS= read -r m; do
+            umount -l "$m" 2>/dev/null || umount "$m" 2>/dev/null || true
+        done
+    if grep -q " $CH" /proc/mounts 2>/dev/null; then
+        die "cannot uninstall: chroot is still mounted"
+    fi
     [ "$PURGE" = 1 ] && { log "removing the share image"; rm -f /data/linux-test/share.img; }
     rm -rf "$CH" "$BIN" /data/linux-test/.debian-chroot-installed
-    rm -f /data/adb/service.d/00-phone-lab-test.sh
+    rm -f /data/adb/service.d/00-pocketlinux-test.sh
     if [ -n "$TUX" ]; then
         for c in linux-test pl-test zapret-test usb-hid-test pcmount-test pcumount-test; do
             rm -f "$TUX_DIR/files/usr/bin/$c"
         done
         rm -f "$TUX_DIR/files/home/.shortcuts/zapret-toggle-test"
-        rm -f "$TUX_DIR/files/home/.ssh/phone-lab-test.pub"
+        rm -f "$TUX_DIR/files/home/.ssh/pocketlinux-test.pub"
     fi
     if [ "$PURGE" = 1 ]; then
-        pm uninstall dev.quanve.phonelab.test >/dev/null 2>&1 || true
+        pm uninstall dev.quanve.pocketlinux.test >/dev/null 2>&1 || true
     fi
     rm -rf "$WORK"
     log "uninstalled (share image kept unless --purge)"
@@ -260,7 +287,11 @@ else
     sh "$PL/install-on-phone.sh" || die "installer failed"
 fi
 
-install_app "$PL/phone-lab.apk"
+if [ "$NO_APP" = 1 ]; then
+    log "skipping Android app (already running)"
+else
+    install_app "$PL/pocketlinux.apk"
+fi
 
 # A copy of the bootstrap stays on the phone for `pl repair` / `pl uninstall`.
 mkdir -p "$BIN"

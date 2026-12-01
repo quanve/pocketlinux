@@ -90,7 +90,7 @@ do_init() {
     set_label
     loop=$(free_loop) || { say "no free loop device"; return 1; }
     losetup "$loop" "$IMG" || { say "losetup failed"; rm -f "$IMG"; return 1; }
-    if ! newfs_msdos -F 32 -c 8 -L PHONELABTEST "$loop" >>"$LOG" 2>&1; then
+    if ! newfs_msdos -F 32 -c 8 -L POCKETLINUXTEST "$loop" >>"$LOG" 2>&1; then
         say "mkfs failed, see $LOG"
         losetup -d "$loop" 2>/dev/null
         rm -f "$IMG"
@@ -181,7 +181,7 @@ gadget_add() {
         sleep 1
         if gadget_bind_once; then
             rm -f "$PENDING"
-            say "exported as USB drive (FAT32, label PHONELABTEST); MTP+adb will return on import"
+            say "exported as USB drive (FAT32, label POCKETLINUXTEST); MTP+adb will return on import"
             return 0
         fi
         say "bind attempt $n failed, retrying"
@@ -276,7 +276,7 @@ do_resize() {
     l2=$(losetup -f 2>/dev/null) || { rm -f "$tmp"; return 1; }
     losetup "$l1" "$IMG" || { rm -f "$tmp"; return 1; }
     losetup "$l2" "$tmp" || { losetup -d "$l1"; rm -f "$tmp"; return 1; }
-    newfs_msdos -F 32 -c 8 -L PHONELABTEST "$l2" >>"$LOG" 2>&1 || {
+    newfs_msdos -F 32 -c 8 -L POCKETLINUXTEST "$l2" >>"$LOG" 2>&1 || {
         losetup -d "$l1" "$l2" 2>/dev/null; rm -f "$tmp"; say "mkfs failed"; return 1; }
     a=$CH/mnt/share.old; b=$CH/mnt/share.new
     mkdir -p "$a" "$b"

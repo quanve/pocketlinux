@@ -1,4 +1,4 @@
-package dev.quanve.phonelab
+package dev.quanve.pocketlinux
 
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -63,6 +63,60 @@ object RootShell {
     }
 
     fun run(command: String, timeoutSec: Long = 30): Out = runWithInput(command, null, timeoutSec)
+
+    /**
+     * Like [run], but hands every output line to [onLine] while the command is
+     * still running. Used by the installer so the UI can show progress instead
+     * of freezing for several minutes.
+     */
+    fun stream(command: String, timeoutSec: Long = 3600, onLine: (String) -> Unit): Out {
+        synchronized(lock) {
+            if (!ensure()) return Out(-1, "root error: cannot start su")
+            val w = writer ?: return Out(-1, "root error: no shell")
+            val r = reader ?: return Out(-1, "root error: no reader")
+            val marker = "__PL_DONE_${markerSeq++}__"
+            val sb = StringBuilder()
+            return try {
+                w.write(command)
+                w.write("\n")
+                w.write("printf '\\n$marker%s\\n' \"$?\"\n")
+                w.flush()
+                val deadline = System.currentTimeMillis() + timeoutSec * 1000
+                var code = -1
+                var done = false
+                while (!done) {
+                    if (r.ready()) {
+                        val line = r.readLine() ?: break
+                        if (line.startsWith(marker)) {
+                            code = line.removePrefix(marker).trim().toIntOrNull() ?: -1
+                            done = true
+                        } else {
+                            sb.append(line).append('\n')
+                            runCatching { onLine(line) }
+                        }
+                    } else {
+                        val p = proc
+                        if (p == null || !p.isAlive) break
+                        if (System.currentTimeMillis() > deadline) {
+                            stop()
+                            val partial = sb.toString().trimEnd()
+                            return Out(-1, partial + "\n[timeout ${timeoutSec}s]")
+                        }
+                        Thread.sleep(15)
+                    }
+                }
+                if (!done) {
+                    stop()
+                    Out(-1, sb.toString().trimEnd() + "\n[shell exited]")
+                } else {
+                    Out(code, sb.toString().trimEnd())
+                }
+            } catch (e: Exception) {
+                stop()
+                Out(-1, "root error: ${e.message}")
+            }
+        }
+    }
 
     fun runWithInput(command: String, input: String?, timeoutSec: Long = 30): Out {
         if (input != null) {

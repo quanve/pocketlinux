@@ -2,7 +2,14 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 FLASH=$ROOT/flash
-PL_STORAGE=${PL_STORAGE:-/storage/phone-lab}
+PL_STORAGE=${PL_STORAGE:-/storage/pocketlinux}
+if [ ! -d "$PL_STORAGE" ] && [ -d "$HOME/Disk/pocketlinux" ]; then
+    PL_STORAGE="$HOME/Disk/pocketlinux"
+fi
+# The project used to be called phone-lab; keep the existing toolchain usable.
+if [ ! -d "$PL_STORAGE" ] && [ -d /storage/phone-lab ]; then
+    PL_STORAGE=/storage/phone-lab
+fi
 if [ ! -d "$PL_STORAGE" ] && [ -d "$HOME/Disk/phone-lab" ]; then
     PL_STORAGE="$HOME/Disk/phone-lab"
 fi
@@ -44,13 +51,13 @@ if [ "${1:-}" = "--payload" ]; then
     [ -f "$PL_STORAGE/build/opencode-linux-arm64.tar.gz" ] && \
         cp -p "$PL_STORAGE/build/opencode-linux-arm64.tar.gz" "$FLASH/payload/"
     [ -f "$ROOT/app/app/build/outputs/apk/debug/app-debug.apk" ] && \
-        cp -p "$ROOT/app/app/build/outputs/apk/debug/app-debug.apk" "$FLASH/payload/phone-lab.apk"
+        cp -p "$ROOT/app/app/build/outputs/apk/debug/app-debug.apk" "$FLASH/payload/pocketlinux.apk"
 fi
 say ">> refreshing CHECKSUMS.txt"
 ( cd "$FLASH" && find . -type f ! -name CHECKSUMS.txt -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.txt )
 if command -v zip >/dev/null 2>&1 && [ -d "$PL_STORAGE/images" ]; then
-    say ">> rebuilding $PL_STORAGE/images/phone-lab-flash.zip"
-    ZIP=$PL_STORAGE/images/phone-lab-flash.zip
+    say ">> rebuilding $PL_STORAGE/images/pocketlinux-flash.zip"
+    ZIP=$PL_STORAGE/images/pocketlinux-flash.zip
     rm -f "$ZIP"
     ( cd "$ROOT" && zip -q -r "$ZIP" flash )
     ls -lh "$ZIP"

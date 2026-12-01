@@ -29,6 +29,32 @@ run_chroot() {
     fi
 }
 
+# Remove a directory without ever descending into a bind mount. `rm -rf` on a
+# mountpoint happily recurses into the mounted filesystem, so a chroot with
+# /dev bind-mounted would delete Android's own device nodes. Unmount everything
+# below the directory first, and refuse to delete if anything is still mounted.
+remove_tree() {
+    dir=$1
+    grep " $dir" /proc/mounts 2>/dev/null | awk '{print $2}' | sort -r |         while IFS= read -r m; do
+            umount -l "$m" 2>/dev/null || umount "$m" 2>/dev/null || true
+        done
+    if grep -q " $dir" /proc/mounts 2>/dev/null; then
+        log "warning: $dir still has mounted filesystems; refusing to delete"
+        return 1
+    fi
+    rm -rf "$dir"
+}
+
+unmount_chroot() {
+    grep " $CH" /proc/mounts 2>/dev/null | awk '{print $2}' | sort -r |         while IFS= read -r m; do
+            umount -l "$m" 2>/dev/null || umount "$m" 2>/dev/null || true
+        done
+}
+
+remove_rootfs() {
+    remove_tree "$CH"
+}
+
 find_rootfs() {
     for f in "$PL"/debian-rootfs.tar.gz "$PL"/debian-rootfs.tar.zst \
              "$PL"/debian-rootfs-*.tar.gz "$PL"/debian-rootfs-*.tar.zst; do
@@ -40,7 +66,7 @@ find_rootfs() {
 extract_rootfs() {
     src=$1
     log "extracting rootfs from $src"
-    rm -rf "$CH"; mkdir -p "$CH"
+    remove_tree "$CH"; mkdir -p "$CH"
     case "$src" in
         *.zst|*.zstd)
             if command -v zstd >/dev/null 2>&1; then
@@ -95,7 +121,7 @@ printf '127.0.0.1 localhost\n127.0.1.1 debian\n' > "$CH/etc/hosts"
 # Android firewalls (e.g. AFWall+) deny network access to the _apt user.
 mkdir -p "$CH/etc/apt/apt.conf.d"
 printf 'APT::Sandbox::User "root";\nAcquire::Retries "3";\n' \
-    > "$CH/etc/apt/apt.conf.d/99-phone-lab-sandbox"
+    > "$CH/etc/apt/apt.conf.d/99-pocketlinux-sandbox"
 
 # --- stage: helpers --------------------------------------------------------
 if [ -f "$PL/debian-helpers.tar" ]; then
@@ -104,7 +130,7 @@ if [ -f "$PL/debian-helpers.tar" ]; then
     chown -R root:root "$CH/usr/local/sbin" "$CH/usr/local/bin" "$CH/root/.bashrc" \
         "$CH/root/.config/opencode/skills" 2>/dev/null
     chmod 755 "$CH"/usr/local/sbin/* "$CH"/usr/local/bin/* 2>/dev/null
-    rm -f "$CH/etc/sudoers.d/phone-lab"
+    rm -f "$CH/etc/sudoers.d/pocketlinux"
 fi
 
 # --- stage: debootstrap second stage --------------------------------------
@@ -161,7 +187,7 @@ fi
 # --- stage: plugins --------------------------------------------------------
 if [ -f "$PL/plugins.tar" ]; then
     log "installing plugins"
-    PLUGDIR=$CH/usr/local/lib/phone-lab/plugins
+    PLUGDIR=$CH/usr/local/lib/pocketlinux/plugins
     if [ "$REPAIR" = 1 ]; then rm -rf "$PLUGDIR"; fi
     mkdir -p "$PLUGDIR"
     tar -xf "$PL/plugins.tar" -C "$PLUGDIR" || fail "cannot unpack plugins"
@@ -178,7 +204,7 @@ if [ -f "$PL/plugins.tar" ]; then
         fi
         if [ -f "$d/install.sh" ]; then
             log "plugin $name: install"
-            run_chroot /bin/sh "/usr/local/lib/phone-lab/plugins/$name/install.sh" || \
+            run_chroot /bin/sh "/usr/local/lib/pocketlinux/plugins/$name/install.sh" || \
                 log "plugin $name: install failed"
         fi
         if [ -d "$d/app" ]; then
@@ -195,12 +221,12 @@ fi
 # --- stage: ssh key --------------------------------------------------------
 mkdir -p "$CH/root/.ssh"
 chmod 700 "$CH/root/.ssh"
-if [ -f "$PL/phone_lab_key" ]; then
-    cp "$PL/phone_lab_key" "$CH/root/.ssh/id_ed25519"
+if [ -f "$PL/pocketlinux_key" ]; then
+    cp "$PL/pocketlinux_key" "$CH/root/.ssh/id_ed25519"
 elif [ ! -f "$CH/root/.ssh/id_ed25519" ]; then
     log "generating SSH key for the chroot"
     run_chroot /usr/bin/ssh-keygen -q -t ed25519 -N '' \
-        -C "phone-lab@$(getprop ro.product.model 2>/dev/null || echo phone)" \
+        -C "pocketlinux@$(getprop ro.product.model 2>/dev/null || echo phone)" \
         -f /root/.ssh/id_ed25519 || log "warning: ssh-keygen failed"
 fi
 chmod 600 "$CH/root/.ssh/id_ed25519" 2>/dev/null || true
@@ -209,7 +235,7 @@ if [ -f "$CH/root/.ssh/id_ed25519.pub" ] && [ -n "$TUX" ]; then
     # Make the public key available to the user for PC setup.
     mkdir -p /data/data/com.termux/files/home/.ssh 2>/dev/null
     cp "$CH/root/.ssh/id_ed25519.pub" \
-        /data/data/com.termux/files/home/.ssh/phone-lab-test.pub 2>/dev/null || true
+        /data/data/com.termux/files/home/.ssh/pocketlinux-test.pub 2>/dev/null || true
     chown -R "$TUX:$TUX" /data/data/com.termux/files/home/.ssh 2>/dev/null || true
 fi
 
@@ -238,8 +264,8 @@ chown -R 1000:1000 "$CH/home/lab/.config" 2>/dev/null
 # --- stage: boot service ---------------------------------------------------
 mkdir -p /data/adb/service.d
 if [ -f "$PL/service.sh" ]; then
-    cp "$PL/service.sh" /data/adb/service.d/00-phone-lab-test.sh
-    chmod 755 /data/adb/service.d/00-phone-lab-test.sh
+    cp "$PL/service.sh" /data/adb/service.d/00-pocketlinux-test.sh
+    chmod 755 /data/adb/service.d/00-pocketlinux-test.sh
 fi
 
 # --- stage: Termux commands ------------------------------------------------

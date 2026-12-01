@@ -1,4 +1,4 @@
-package dev.quanve.phonelab
+package dev.quanve.pocketlinux
 
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.Arrangement
@@ -127,7 +127,7 @@ fun SharePanel(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        SectionCard("USB flash drive · PHONELABTEST") {
+        SectionCard("USB flash drive · POCKETLINUXTEST") {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(
                     info.title,

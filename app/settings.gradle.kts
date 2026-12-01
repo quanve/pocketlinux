@@ -14,5 +14,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "phone-lab"
+rootProject.name = "pocketlinux"
 include(":app")

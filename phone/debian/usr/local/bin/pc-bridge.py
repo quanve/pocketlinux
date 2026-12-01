@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""phone-lab PC bridge.
+"""pocketlinux PC bridge.
 
 The phone listens for one target PC (Linux or Windows) on the LAN. The PC
 runs a tiny bootstrap script that connects back, then this bridge relays
@@ -29,7 +29,7 @@ PC_PORT = int(os.environ.get("PL_PC_PORT", "4454"))
 CTL_PORT = int(os.environ.get("PL_PC_CTL_PORT", "4455"))
 BIND = os.environ.get("PL_BIND", "0.0.0.0")
 TOKEN_FILE = os.environ.get(
-    "PL_TOKEN_FILE", "/root/.config/phone-lab/pc-token"
+    "PL_TOKEN_FILE", "/root/.config/pocketlinux/pc-token"
 )
 MAX_OUTPUT = 262_144
 def log(msg):

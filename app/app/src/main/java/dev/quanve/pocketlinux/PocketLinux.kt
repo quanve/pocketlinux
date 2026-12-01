@@ -1,4 +1,4 @@
-package dev.quanve.phonelab
+package dev.quanve.pocketlinux
 
 data class Status(
     val chroot: Boolean = false,
@@ -21,7 +21,7 @@ data class Status(
     val raw: String = ""
 )
 
-object PhoneLab {
+object PocketLinux {
     const val BIN = "/data/linux-test/bin"
 
     fun status(): Status {

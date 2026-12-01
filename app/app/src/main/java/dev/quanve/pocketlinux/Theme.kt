@@ -1,4 +1,4 @@
-package dev.quanve.phonelab
+package dev.quanve.pocketlinux
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -36,7 +36,7 @@ private val FallbackLight = lightColorScheme(
 )
 
 @Composable
-fun PhoneLabTheme(content: @Composable () -> Unit) {
+fun PocketLinuxTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
     val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

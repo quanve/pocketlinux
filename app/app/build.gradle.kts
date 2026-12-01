@@ -28,13 +28,27 @@ val syncPluginUi = tasks.register<Copy>("syncPluginUi") {
 tasks.matching { it.name.contains("Assets") && it.name != "syncPluginUi" }
     .configureEach { dependsOn(syncPluginUi) }
 
+// The on-device installer (bootstrap + scripts + helpers) is bundled so the app
+// can install/repair itself with one tap, without a PC.
+val stageInstallAssets = tasks.register<Exec>("stageInstallAssets") {
+    val script = rootProject.file("../pc/stage-app-assets.sh")
+    commandLine("bash", script.absolutePath)
+    inputs.dir(rootProject.file("../phone"))
+    inputs.dir(rootProject.file("../plugins"))
+    outputs.dir(layout.buildDirectory.dir("generated/installAssets"))
+}
+
+tasks.matching {
+    it.name.contains("Assets") && it.name != "syncPluginUi" && it.name != "stageInstallAssets"
+}.configureEach { dependsOn(stageInstallAssets) }
+
 android {
-    namespace = "dev.quanve.phonelab"
+    namespace = "dev.quanve.pocketlinux"
     compileSdk = 35
     buildToolsVersion = "35.0.1"
 
     defaultConfig {
-        applicationId = "dev.quanve.phonelab.test"
+        applicationId = "dev.quanve.pocketlinux.test"
         minSdk = 30
         targetSdk = 35
         versionCode = 11
@@ -61,6 +75,7 @@ android {
         getByName("main") {
             assets.srcDir("../../pc/bootstrap")
             assets.srcDir(layout.buildDirectory.dir("generated/pluginAssets"))
+            assets.srcDir(layout.buildDirectory.dir("generated/installAssets"))
         }
     }
     packaging {

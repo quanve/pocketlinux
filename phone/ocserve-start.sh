@@ -1,6 +1,6 @@
 #!/system/bin/sh
 CH=/data/linux-test/debian
-PWFILE=$CH/root/.config/phone-lab/server-password
+PWFILE=$CH/root/.config/pocketlinux/server-password
 LOG=/data/local/tmp/ocserve-test.log
 PIDFILE=/data/local/tmp/ocserve-test.pid
 PORT=${PL_OC_PORT:-4097}
