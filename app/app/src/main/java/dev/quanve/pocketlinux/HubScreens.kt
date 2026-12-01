@@ -78,7 +78,8 @@ fun SettingsScreen(
     checking: Boolean,
     status: Status,
     onOpen: (Page) -> Unit,
-    onCheck: () -> Unit
+    onCheck: () -> Unit,
+    onExportDiagnostics: () -> Unit
 ) {
     val ctx = LocalContext.current
     LazyColumn(
@@ -182,6 +183,16 @@ fun SettingsScreen(
                     subtitle = "Wi-Fi, VPN, mounts, USB and battery",
                     leading = "S",
                     onClick = { onOpen(Page.STATUS) }
+                )
+            }
+        }
+        item {
+            SectionCard("Support") {
+                ActionRow(
+                    title = "Export diagnostics",
+                    subtitle = "Save one report to Downloads and send it for help",
+                    leading = "⤓",
+                    onClick = onExportDiagnostics
                 )
             }
         }

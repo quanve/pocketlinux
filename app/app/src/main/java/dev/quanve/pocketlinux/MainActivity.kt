@@ -209,6 +209,22 @@ fun PocketLinuxApp() {
         }
     }
 
+    fun exportDiagnostics() {
+        scope.launch {
+            busy = true
+            val r = withContext(Dispatchers.IO) { Diagnostics.export(ctx) }
+            busy = false
+            toast(
+                if (r.code == 0) {
+                    "Saved ${r.text.substringAfterLast('/')} to Downloads"
+                } else {
+                    "Diagnostics failed: " +
+                        r.text.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty()
+                }
+            )
+        }
+    }
+
     fun act(name: String, block: () -> RootShell.Out) {
         scope.launch {
             busy = true
@@ -262,6 +278,7 @@ fun PocketLinuxApp() {
                 onCheck = { reloadSetup() },
                 onInstall = { payload, repair, components -> startInstall(payload, repair, components) },
                 onUninstall = { purge -> runUninstall(purge) },
+                onExportDiagnostics = { exportDiagnostics() },
                 onAct = { n, b -> act(n, b) },
                 onToast = { toast(it) }
             )
@@ -352,6 +369,7 @@ private fun AppShell(
     onCheck: () -> Unit,
     onInstall: (String, Boolean, Components) -> Unit,
     onUninstall: (Boolean) -> Unit,
+    onExportDiagnostics: () -> Unit,
     onAct: (String, () -> RootShell.Out) -> Unit,
     onToast: (String) -> Unit
 ) {
@@ -400,7 +418,8 @@ private fun AppShell(
                         checking = setupChecking,
                         status = status,
                         onOpen = onOpen,
-                        onCheck = onCheck
+                        onCheck = onCheck,
+                        onExportDiagnostics = onExportDiagnostics
                     )
                 }
                 Page.STATUS -> StatusScreen(status, onRefresh = onRefresh)
