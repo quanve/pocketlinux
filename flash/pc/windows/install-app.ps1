@@ -11,12 +11,12 @@ if ($vendorFp -notlike 'realme/RMX3834/*') { throw "device $serial vendor finger
 Write-Host "phone: $serial ($model)"
 $apk = (Resolve-Path (Join-Path $PSScriptRoot '..\..\payload\phone-lab.apk')).Path
 & $Adb -s $serial install -r $apk
-$out = & $Adb -s $serial shell "cmd package list packages -U dev.quanve.phonelab.test.test"
+$out = & $Adb -s $serial shell "cmd package list packages -U dev.quanve.phonelab.test"
 $uid = ([regex]::Match($out, 'uid:(\d+)')).Groups[1].Value
 if ($uid) {
     Write-Host "app uid: $uid"
     & $Adb -s $serial shell "su -c 'magisk --sqlite ""INSERT OR REPLACE INTO policies (uid,policy,until,logging,notification) VALUES ($uid,2,0,1,1);""'"
 }
-& $Adb -s $serial shell am force-stop dev.quanve.phonelab.test.test
-& $Adb -s $serial shell am start -n dev.quanve.phonelab.test.test/.MainActivity
+& $Adb -s $serial shell am force-stop dev.quanve.phonelab.test
+& $Adb -s $serial shell am start -n dev.quanve.phonelab.test/dev.quanve.phonelab.MainActivity
 Write-Host 'installed and started'

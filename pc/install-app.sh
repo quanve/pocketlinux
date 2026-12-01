@@ -21,5 +21,5 @@ else
     echo "warning: could not determine the app uid; grant root manually in Magisk"
 fi
 adb -s "$serial" shell am force-stop dev.quanve.phonelab.test
-adb -s "$serial" shell am start -n dev.quanve.phonelab.test/.MainActivity
+adb -s "$serial" shell am start -n dev.quanve.phonelab.test/dev.quanve.phonelab.MainActivity
 echo "installed and started"
