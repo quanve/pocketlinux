@@ -8,7 +8,7 @@ Usage (inside the Debian chroot):
     pcsh --bootstrap linux
     pcsh --bootstrap windows
 
-The bridge listens on 127.0.0.1:4445; the PC connects to the phone on the LAN.
+The bridge listens on 127.0.0.1:4455; the PC connects to the phone on the LAN.
 """
 import base64
 import json
@@ -16,7 +16,7 @@ import os
 import socket
 import sys
 
-CTL_PORT = int(os.environ.get("PL_PC_CTL_PORT", "4445"))
+CTL_PORT = int(os.environ.get("PL_PC_CTL_PORT", "4455"))
 CTL = ("127.0.0.1", CTL_PORT)
 SHARE = "/usr/local/share/phone-lab"
 
@@ -89,7 +89,7 @@ def one_liner(kind):
         return None
     body = (
         body.replace("__IP__", str(resp.get("ip", "")))
-        .replace("__PORT__", str(resp.get("pc_port", 4444)))
+        .replace("__PORT__", str(resp.get("pc_port", 4454)))
         .replace("__TOKEN__", str(resp.get("token", "")))
     )
     if kind == "linux":

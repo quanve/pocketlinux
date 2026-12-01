@@ -19,7 +19,7 @@ class HidSession {
         stop()
         return try {
             val p = ProcessBuilder(
-                RootShell.suPath, "-mm", "-c", "/data/linux/bin/hid-daemon.sh"
+                RootShell.suPath, "-mm", "-c", "/data/linux-test/bin/hid-daemon.sh"
             ).redirectErrorStream(true).start()
             proc = p
             writer = BufferedWriter(OutputStreamWriter(p.outputStream))

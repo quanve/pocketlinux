@@ -29,18 +29,18 @@ Copy-Item (Join-Path $Root 'pc\bootstrap\windows.ps1') (Join-Path $share 'usr/lo
 Push-Location $share
 & tar.exe -rf $tmp usr/local/share/phone-lab
 Pop-Location
-& $Adb -s $serial shell mkdir -p /data/local/tmp/pl
-& $Adb -s $serial push (Join-Path $Root 'payload\debian-rootfs.tar.gz') /data/local/tmp/pl/debian-rootfs.tar.gz
-& $Adb -s $serial push (Join-Path $Root 'payload\opencode-linux-arm64.tar.gz') /data/local/tmp/pl/opencode.tar.gz
-& $Adb -s $serial push (Join-Path $Root 'keys\phone_lab_key') /data/local/tmp/pl/phone_lab_key
-& $Adb -s $serial push $tmp /data/local/tmp/pl/debian-helpers.tar
-& $Adb -s $serial push $plug /data/local/tmp/pl/plugins.tar
+& $Adb -s $serial shell mkdir -p /data/local/tmp/pl-test
+& $Adb -s $serial push (Join-Path $Root 'payload\debian-rootfs.tar.gz') /data/local/tmp/pl-test/debian-rootfs.tar.gz
+& $Adb -s $serial push (Join-Path $Root 'payload\opencode-linux-arm64.tar.gz') /data/local/tmp/pl-test/opencode.tar.gz
+& $Adb -s $serial push (Join-Path $Root 'keys\phone_lab_key') /data/local/tmp/pl-test/phone_lab_key
+& $Adb -s $serial push $tmp /data/local/tmp/pl-test/debian-helpers.tar
+& $Adb -s $serial push $plug /data/local/tmp/pl-test/plugins.tar
 $files = 'mount-chroot.sh','mount-pc.sh','mount-pc-net.sh','umount-pc.sh','enter.sh','status.sh',
          'zapret','usb-hid.sh','hid-daemon.sh','hid-loop.py','ocserve-start.sh','ocserve-stop.sh','usb-share.sh',
          'pc-bridge.sh','service.sh','install-on-phone.sh',
          'termux-linux.sh','termux-usb-hid.sh','termux-zapret.sh',
          'termux-pcmount.sh','termux-pcumount.sh','termux-pl.sh'
 foreach ($f in $files) {
-    & $Adb -s $serial push (Join-Path $Root "phone\$f") "/data/local/tmp/pl/$f"
+    & $Adb -s $serial push (Join-Path $Root "phone\$f") "/data/local/tmp/pl-test/$f"
 }
-& $Adb -s $serial shell "su -c 'sh /data/local/tmp/pl/install-on-phone.sh'"
+& $Adb -s $serial shell "su -c 'sh /data/local/tmp/pl-test/install-on-phone.sh'"

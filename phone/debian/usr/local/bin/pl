@@ -20,9 +20,87 @@ list_plugins() {
     done
 }
 
+doctor() {
+    rc=0
+    ok()   { printf '  ok    %s\n' "$*"; }
+    warn() { printf '  warn  %s\n' "$*"; }
+    bad()  { printf '  FAIL  %s\n' "$*"; rc=1; }
+    echo "== phone-lab doctor =="
+    if [ -f /etc/debian_version ]; then
+        ok "Debian $(cat /etc/debian_version)"
+    else
+        bad "not running inside the Debian chroot"
+    fi
+    for m in /proc /sys /dev /dev/pts /dev/shm /run; do
+        if grep -q " $m " /proc/mounts; then ok "$m mounted"; else bad "$m not mounted"; fi
+    done
+    if command -v opencode >/dev/null 2>&1; then
+        v=$(opencode --version 2>/dev/null | head -n1)
+        case "$v" in
+            "opencode v2"*) ok "$v" ;;
+            *) warn "opencode version: ${v:-unknown}" ;;
+        esac
+    else
+        bad "opencode is not installed"
+    fi
+    if [ -d "$PLUGDIR" ]; then
+        n=0
+        for d in "$PLUGDIR"/*/; do
+            [ -f "$d/plugin.conf" ] || continue
+            n=$((n+1))
+            name=$(basename "$d")
+            if [ ! -f "$d/run" ]; then
+                warn "plugin $name: no run script"
+            elif [ ! -x "$d/run" ]; then
+                warn "plugin $name: run is not executable"
+            fi
+            if [ -f "$d/app/plugin.json" ]; then
+                if command -v python3 >/dev/null 2>&1; then
+                    if ! python3 - "$d/app/plugin.json" <<'PY'
+import json, sys
+try:
+    json.load(open(sys.argv[1]))
+except Exception as exc:
+    print(exc)
+    sys.exit(1)
+PY
+                    then
+                        bad "plugin $name: invalid app/plugin.json"
+                    fi
+                fi
+                if [ -f "$d/app/instruction.md" ]; then
+                    ok "plugin $name (ui + instruction)"
+                else
+                    warn "plugin $name: app/plugin.json without instruction.md"
+                fi
+            else
+                ok "plugin $name (shell)"
+            fi
+        done
+        [ "$n" -gt 0 ] && ok "$n plugin(s)" || warn "no plugins installed"
+        dup=$(grep -h '^id' "$PLUGDIR"/*/plugin.conf 2>/dev/null | sort | uniq -d)
+        [ -z "$dup" ] || bad "duplicate plugin ids: $dup"
+    else
+        warn "plugin directory missing: $PLUGDIR"
+    fi
+    if [ -x /usr/local/bin/pl-status ]; then
+        ok "status helper present"
+    fi
+    if [ -x /proc/1/root/data/adb/zapret/ctl.sh ]; then
+        ok "zapret module present"
+    else
+        warn "zapret module not installed (optional)"
+    fi
+    [ "$rc" -eq 0 ] && echo "doctor: OK" || echo "doctor: problems found"
+    exit "$rc"
+}
+
 case "${1:-help}" in
     status)
         exec /usr/local/sbin/pl-status
+        ;;
+    doctor)
+        doctor
         ;;
     zapret)
         shift
@@ -50,6 +128,7 @@ case "${1:-help}" in
         cat <<'EOS'
 pl - phone-lab control
   pl status
+  pl doctor
   pl zapret on|off|status
   pl hid "text" [delay]
   pl pcmount user@host [port] [path]

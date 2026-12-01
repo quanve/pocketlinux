@@ -41,6 +41,27 @@ cd phone-lab
 `./install.sh` installs the Debian chroot, USB HID helpers, the zapret wrapper,
 and the Android app. It builds the app first if the APK is missing.
 
+### On-device install without a PC
+
+A release can carry all payloads, so the phone installs itself with one command
+from Termux (root required):
+
+```sh
+curl -fsSL https://github.com/quanve/pocketlinux/releases/latest/download/phone-lab-bootstrap.sh \
+  | su -c sh
+```
+
+The bootstrap checks root, architecture, Android API, free space, battery,
+network, Termux and Magisk, downloads the payloads, verifies `SHA256SUMS`,
+installs the chroot and the APK, and keeps stage markers so a re-run continues
+where it stopped. Useful variants:
+
+```sh
+su -c 'sh /data/local/tmp/pl/bootstrap.sh --payload /data/local/tmp/pl'
+su -c 'sh /data/local/tmp/pl/bootstrap.sh --repair'
+su -c 'sh /data/local/tmp/pl/bootstrap.sh --uninstall'
+```
+
 Then connect the PC:
 
 ```sh

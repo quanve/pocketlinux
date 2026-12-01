@@ -22,7 +22,7 @@ data class Status(
 )
 
 object PhoneLab {
-    const val BIN = "/data/linux/bin"
+    const val BIN = "/data/linux-test/bin"
 
     fun status(): Status {
         val r = RootShell.run("$BIN/status.sh", 25)

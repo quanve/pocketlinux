@@ -10,8 +10,8 @@ import java.net.Socket
 
 object PcBridge {
     private const val HOST = "127.0.0.1"
-    private const val CTL_PORT = 4445
-    private const val SCRIPT = "/data/linux/bin/pc-bridge.sh"
+    private const val CTL_PORT = 4455
+    private const val SCRIPT = "/data/linux-test/bin/pc-bridge.sh"
 
     data class PcInfo(
         val connected: Boolean = false,
@@ -24,7 +24,7 @@ object PcBridge {
         val running: Boolean = false,
         val ip: String = "",
         val token: String = "",
-        val pcPort: Int = 4444,
+        val pcPort: Int = 4454,
         val pc: PcInfo = PcInfo(),
         val error: String = ""
     )
@@ -58,7 +58,7 @@ object PcBridge {
             running = resp.optBoolean("running", false),
             ip = resp.optString("ip", ""),
             token = resp.optString("token", ""),
-            pcPort = resp.optInt("pc_port", 4444),
+            pcPort = resp.optInt("pc_port", 4454),
             pc = PcInfo(
                 connected = pcJson?.optBoolean("connected", false) ?: false,
                 os = pcJson?.optString("os", "") ?: "",

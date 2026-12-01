@@ -25,8 +25,8 @@ import subprocess
 import sys
 import time
 VERSION = "1"
-PC_PORT = int(os.environ.get("PL_PC_PORT", "4444"))
-CTL_PORT = int(os.environ.get("PL_PC_CTL_PORT", "4445"))
+PC_PORT = int(os.environ.get("PL_PC_PORT", "4454"))
+CTL_PORT = int(os.environ.get("PL_PC_CTL_PORT", "4455"))
 BIND = os.environ.get("PL_BIND", "0.0.0.0")
 TOKEN_FILE = os.environ.get(
     "PL_TOKEN_FILE", "/root/.config/phone-lab/pc-token"

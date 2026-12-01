@@ -1,16 +1,22 @@
 #!/system/bin/sh
-CH=/data/linux/debian
-IMG=/data/linux/share.img
+CH=/data/linux-test/debian
+IMG=/data/linux-test/share.img
 MNT=$CH/mnt/share
 G=/config/usb_gadget/g1
 FUNC=$G/functions/mass_storage.share
 LINK=$G/configs/b.1/f6
-STATE=/data/local/tmp/usb-share.state
-PREV=/data/local/tmp/usb-share.prev
-PENDING=/data/local/tmp/usb-share.pending
-LOG=/data/local/tmp/usb-share.log
-UDC=musb-hdrc.1.auto
+STATE=/data/local/tmp/usb-share-test.state
+PREV=/data/local/tmp/usb-share-test.prev
+PENDING=/data/local/tmp/usb-share-test.pending
+LOG=/data/local/tmp/usb-share-test.log
 DEF_MB=4096
+find_udc() {
+    for f in /sys/class/udc/*; do
+        [ -e "$f" ] && { basename "$f"; return 0; }
+    done
+    cat "$G/UDC" 2>/dev/null
+}
+UDC=$(find_udc)
 log() { echo "[share] $*" >>"$LOG"; }
 say() { echo "$*"; log "$*"; }
 mounted() { grep -q " $MNT " /proc/mounts; }
@@ -70,7 +76,7 @@ restore_usb() {
 free_loop() { losetup -f 2>/dev/null; }
 ensure_dir() { mkdir -p "$MNT" || return 1; }
 set_label() {
-    chcon u:object_r:media_rw_data_file:s0 "$IMG" 2>/dev/null || true
+    chcon u:object_r:media_rw_data_file:s0 "${1:-$IMG}" 2>/dev/null || true
 }
 do_init() {
     size_mb=${1:-$DEF_MB}
@@ -84,7 +90,7 @@ do_init() {
     set_label
     loop=$(free_loop) || { say "no free loop device"; return 1; }
     losetup "$loop" "$IMG" || { say "losetup failed"; rm -f "$IMG"; return 1; }
-    if ! newfs_msdos -F 32 -c 8 -L PHONELAB "$loop" >>"$LOG" 2>&1; then
+    if ! newfs_msdos -F 32 -c 8 -L PHONELABTEST "$loop" >>"$LOG" 2>&1; then
         say "mkfs failed, see $LOG"
         losetup -d "$loop" 2>/dev/null
         rm -f "$IMG"
@@ -98,7 +104,7 @@ do_local() {
     ensure_dir || return 1
     if mounted; then say "already mounted at $MNT"; return 0; fi
     if [ -e "$LINK" ]; then say "image is exported to the PC; run import first"; return 1; fi
-    [ -f "$IMG" ] || { say "no image, run: usb-share.sh init"; return 1; }
+    [ -f "$IMG" ] || do_init "${SHARE_MB:-$DEF_MB}" || return 1
     set_label
     loop=$(free_loop) || { say "no free loop device"; return 1; }
     losetup "$loop" "$IMG" || { say "losetup failed"; return 1; }
@@ -175,7 +181,7 @@ gadget_add() {
         sleep 1
         if gadget_bind_once; then
             rm -f "$PENDING"
-            say "exported as USB drive (FAT32, label PHONELAB); MTP+adb will return on import"
+            say "exported as USB drive (FAT32, label PHONELABTEST); MTP+adb will return on import"
             return 0
         fi
         say "bind attempt $n failed, retrying"
@@ -188,7 +194,7 @@ gadget_add() {
 }
 do_export() {
     src=${1:-}
-    [ -f "$IMG" ] || { say "no image, run: usb-share.sh init"; return 1; }
+    [ -f "$IMG" ] || do_init "${SHARE_MB:-$DEF_MB}" || return 1
     if [ -e "$LINK" ]; then say "already exported"; return 0; fi
     if [ -d "$FUNC" ]; then
         echo "" >"$FUNC/lun.0/file" 2>/dev/null
@@ -243,6 +249,61 @@ do_reset() {
         say "USB connection failed; replug the cable"
     fi
 }
+do_resize() {
+    # Grow the FAT32 image while keeping its files. Shrinking is not supported:
+    # there is no safe way to do it without a full repack, and FAT32 tools on
+    # Android are limited.
+    target=$1
+    case "$target" in
+        *GB|*gb) target=$((${target%[Gg][Bb]} * 1024)) ;;
+        *MB|*mb) target=${target%[Mm][Bb]} ;;
+    esac
+    case "$target" in ''|*[!0-9]*) say "usage: usb-share.sh resize <MB|GB>"; return 2 ;; esac
+    [ -f "$IMG" ] || { say "no image, run: usb-share.sh init"; return 1; }
+    old=$(stat -c %s "$IMG" 2>/dev/null | awk '{ printf "%.0f", $1 / 1048576 }')
+    if [ "$target" -le "$old" ]; then
+        say "shrink is not supported ($old MB -> $target MB); create a new drive with wipe"
+        return 1
+    fi
+    if [ -e "$LINK" ]; then do_import || return 1; fi
+    mounted && { do_unmount || return 1; }
+    tmp=$IMG.new
+    say "growing drive ${old} MB -> ${target} MB (copying files)"
+    rm -f "$tmp"
+    truncate -s "${target}M" "$tmp" || return 1
+    set_label "$tmp"
+    l1=$(free_loop) || { rm -f "$tmp"; return 1; }
+    l2=$(losetup -f 2>/dev/null) || { rm -f "$tmp"; return 1; }
+    losetup "$l1" "$IMG" || { rm -f "$tmp"; return 1; }
+    losetup "$l2" "$tmp" || { losetup -d "$l1"; rm -f "$tmp"; return 1; }
+    newfs_msdos -F 32 -c 8 -L PHONELABTEST "$l2" >>"$LOG" 2>&1 || {
+        losetup -d "$l1" "$l2" 2>/dev/null; rm -f "$tmp"; say "mkfs failed"; return 1; }
+    a=$CH/mnt/share.old; b=$CH/mnt/share.new
+    mkdir -p "$a" "$b"
+    mount -t vfat -o ro,utf8 "$l1" "$a" || { losetup -d "$l1" "$l2"; rm -f "$tmp"; return 1; }
+    mount -t vfat -o rw,utf8,umask=000 "$l2" "$b" || {
+        umount "$a"; losetup -d "$l1" "$l2"; rm -f "$tmp"; return 1; }
+    cp -a "$a"/. "$b"/ 2>>"$LOG" || { say "copy failed"; umount "$a" "$b"; losetup -d "$l1" "$l2"; rm -f "$tmp"; return 1; }
+    sync
+    umount "$a" "$b"
+    losetup -d "$l1" "$l2" 2>/dev/null
+    mv "$tmp" "$IMG" || { say "cannot replace image"; return 1; }
+    say "drive is now ${target} MB"
+    do_local
+}
+
+do_wipe() {
+    answer=${1:-}
+    if [ "$answer" != "--yes" ]; then
+        say "this deletes every file on the drive; repeat with: usb-share.sh wipe --yes"
+        return 2
+    fi
+    if [ -e "$LINK" ]; then do_import || return 1; fi
+    mounted && { do_unmount || return 1; }
+    rm -f "$IMG"
+    do_init "${2:-$DEF_MB}" || return 1
+    do_local
+}
 do_status() {
     if mounted; then echo "local" >"$STATE"
     elif [ -e "$LINK" ] || [ -L "$LINK" ]; then echo exported >"$STATE"
@@ -266,7 +327,9 @@ case "$1" in
     export) do_export "$2" ;;
     import) do_import ;;
     reset)  do_reset ;;
+    resize) do_resize "$2" ;;
+    wipe)   do_wipe "$2" "$3" ;;
     restore-usb) restore_usb ;;
     status|"") do_status ;;
-    *) say "usage: usb-share.sh init|local|off|sync|export|import|reset|status"; exit 2 ;;
+    *) say "usage: usb-share.sh init|local|off|sync|export|import|reset|resize|wipe|status"; exit 2 ;;
 esac

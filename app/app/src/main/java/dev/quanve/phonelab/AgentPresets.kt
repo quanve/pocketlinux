@@ -16,7 +16,7 @@ Rules:
 - Verify facts in files and in the system; do not invent them.
 - Work step by step and check the result after each step.
 - Use the available skills when they fit: pc-bridge for a connected PC,
-  usb-share for the PHONELAB flash drive.
+  usb-share for the PHONELABTEST flash drive.
 - {{decision_rule}}
 - Destructive actions (delete files, format, overwrite) require explicit confirmation.
 - Stay inside {{workspace}} unless the task requires otherwise.
@@ -41,7 +41,7 @@ Rules:
 - Verify facts in files and in the system; do not invent them.
 - Work step by step and check the result after each step.
 - Use the available skills when they fit: pc-bridge for a connected PC,
-  usb-share for the PHONELAB flash drive.
+  usb-share for the PHONELABTEST flash drive.
 - When a decision is needed, ask the user with clear options instead of guessing.
 - Destructive actions (delete files, format, overwrite) require explicit confirmation.
 - Stay inside {{workspace}} unless the task requires otherwise.

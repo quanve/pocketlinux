@@ -10,11 +10,11 @@ import java.util.Date
 import java.util.Locale
 
 object OpencodeApi {
-    const val BASE = "http://127.0.0.1:4096"
-    const val CH = "/data/linux/debian"
+    const val BASE = "http://127.0.0.1:4097"
+    const val CH = "/data/linux-test/debian"
     const val PW_FILE = "$CH/root/.config/phone-lab/server-password"
-    const val START_SCRIPT = "/data/linux/bin/ocserve-start.sh"
-    const val STOP_SCRIPT = "/data/linux/bin/ocserve-stop.sh"
+    const val START_SCRIPT = "/data/linux-test/bin/ocserve-start.sh"
+    const val STOP_SCRIPT = "/data/linux-test/bin/ocserve-stop.sh"
     const val DEFAULT_MODEL = "opencode/deepseek-v4.1-flash-free"
 
     class ApiException(message: String) : Exception(message)

@@ -1,71 +1,160 @@
 #!/system/bin/sh
+# On-device installer for the Debian chroot. Used by the PC installer and by
+# phone/bootstrap.sh (no-PC mode). Idempotent: completed stages are skipped.
+#
+#   sh install-on-phone.sh [--repair]
 set -u
-PL=/data/local/tmp/pl
-CH=/data/linux/debian
-BIN=/data/linux/bin
-FLAG=/data/linux/.debian-chroot-installed
+PL=${PL_PAYLOAD:-/data/local/tmp/pl-test}
+CH=${PL_CHROOT:-/data/linux-test/debian}
+BIN=/data/linux-test/bin
+LOG=${PL_LOG:-/data/linux-test/install.log}
+REPAIR=0
+[ "${1:-}" = "--repair" ] && REPAIR=1
 TUX=$(stat -c %u /data/data/com.termux 2>/dev/null)
-log() { echo "[install] $*"; }
-mkdir -p "$CH" "$BIN"
-if [ ! -f "$CH/etc/debian_version" ]; then
-    log "extracting rootfs"
+mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
+log() { echo "[install] $*"; echo "$(date '+%F %T') $*" >>"$LOG" 2>/dev/null; }
+fail() { log "ERROR: $*"; exit 1; }
+
+if [ ! -x "$BIN/pl-chroot" ]; then
+    mkdir -p "$BIN"
+    [ -f "$PL/pl-chroot" ] && cp "$PL/pl-chroot" "$BIN/pl-chroot"
+    chmod 755 "$BIN/pl-chroot" 2>/dev/null
+fi
+run_chroot() {
+    if [ -x "$BIN/pl-chroot" ]; then
+        "$BIN/pl-chroot" "$@"
+    else
+        env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            HOME=/root TMPDIR=/tmp DEBIAN_FRONTEND=noninteractive chroot "$CH" "$@"
+    fi
+}
+
+find_rootfs() {
+    for f in "$PL"/debian-rootfs.tar.gz "$PL"/debian-rootfs.tar.zst \
+             "$PL"/debian-rootfs-*.tar.gz "$PL"/debian-rootfs-*.tar.zst; do
+        [ -f "$f" ] && { echo "$f"; return 0; }
+    done
+    return 1
+}
+
+extract_rootfs() {
+    src=$1
+    log "extracting rootfs from $src"
     rm -rf "$CH"; mkdir -p "$CH"
-    tar -xzf "$PL/debian-rootfs.tar.gz" -C "$CH" || exit 1
+    case "$src" in
+        *.zst|*.zstd)
+            if command -v zstd >/dev/null 2>&1; then
+                zstd -dc "$src" | tar -xf - -C "$CH" || return 1
+            elif command -v unzstd >/dev/null 2>&1; then
+                unzstd -c "$src" | tar -xf - -C "$CH" || return 1
+            else
+                log "zstd is not installed; use the .tar.gz payload"
+                return 1
+            fi
+            ;;
+        *) tar -xzf "$src" -C "$CH" || return 1 ;;
+    esac
+}
+
+# --- stage: rootfs ---------------------------------------------------------
+if [ "$REPAIR" = 1 ] || [ ! -f "$CH/etc/debian_version" ]; then
+    ROOTFS=$(find_rootfs) || fail "rootfs tarball not found in $PL"
+    extract_rootfs "$ROOTFS" || fail "could not extract $ROOTFS"
 else
     log "rootfs already present ($(cat "$CH/etc/debian_version"))"
 fi
+
 log "installing host scripts"
 for f in mount-chroot.sh mount-pc.sh mount-pc-net.sh umount-pc.sh enter.sh status.sh zapret \
          usb-hid.sh hid-daemon.sh hid-loop.py ocserve-start.sh ocserve-stop.sh usb-share.sh \
-         pc-bridge.sh; do
-    [ -f "$PL/$f" ] && cp "$PL/$f" "$BIN/$f"
+         pc-bridge.sh pl-chroot; do
+    if [ -f "$PL/$f" ]; then
+        cp "$PL/$f" "$BIN/$f" || fail "cannot install $f"
+        chmod 755 "$BIN/$f"
+    fi
 done
-chmod 755 "$BIN"/*.sh "$BIN/zapret" "$BIN/hid-loop.py"
-"$BIN/mount-chroot.sh"
+"$BIN/mount-chroot.sh" || log "warning: mount-chroot reported an error"
+
 mkdir -p "$CH/mnt/pc" 2>/dev/null || true
 printf '#!/bin/sh\nexit 101\n' > "$CH/usr/sbin/policy-rc.d"
 chmod 755 "$CH/usr/sbin/policy-rc.d"
 echo 'nameserver 8.8.8.8' > "$CH/etc/resolv.conf"
 echo 'nameserver 1.1.1.1' >> "$CH/etc/resolv.conf"
 printf '127.0.0.1 localhost\n127.0.1.1 debian\n' > "$CH/etc/hosts"
-# Android firewalls (e.g. FAWall+) deny network access to the _apt user.
+
+# Android firewalls (e.g. AFWall+) deny network access to the _apt user.
 mkdir -p "$CH/etc/apt/apt.conf.d"
-printf 'APT::Sandbox::User "root";\n' > "$CH/etc/apt/apt.conf.d/99-phone-lab-sandbox"
+printf 'APT::Sandbox::User "root";\nAcquire::Retries "3";\n' \
+    > "$CH/etc/apt/apt.conf.d/99-phone-lab-sandbox"
+
+# --- stage: helpers --------------------------------------------------------
 if [ -f "$PL/debian-helpers.tar" ]; then
     log "installing Debian CLI helpers"
-    tar -xf "$PL/debian-helpers.tar" -C "$CH"
+    tar -xf "$PL/debian-helpers.tar" -C "$CH" || fail "cannot unpack helpers"
     chown -R root:root "$CH/usr/local/sbin" "$CH/usr/local/bin" "$CH/root/.bashrc" \
         "$CH/root/.config/opencode/skills" 2>/dev/null
     chmod 755 "$CH"/usr/local/sbin/* "$CH"/usr/local/bin/* 2>/dev/null
     rm -f "$CH/etc/sudoers.d/phone-lab"
 fi
-if [ ! -f "$CH/.second-stage-done" ]; then
+
+# --- stage: debootstrap second stage --------------------------------------
+if [ "$REPAIR" = 1 ] || [ ! -f "$CH/.second-stage-done" ]; then
     log "debootstrap second stage"
-    env PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/tmp HOME=/root \
-        chroot "$CH" /debootstrap/debootstrap --second-stage || exit 1
+    run_chroot /debootstrap/debootstrap --second-stage || fail "second stage failed"
     touch "$CH/.second-stage-done"
 fi
-log "apt update/install"
-env PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/tmp HOME=/root DEBIAN_FRONTEND=noninteractive \
-    chroot "$CH" /usr/bin/apt-get -y -o Acquire::ForceIPv4=true update || exit 1
-env PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/tmp HOME=/root DEBIAN_FRONTEND=noninteractive \
-    chroot "$CH" /usr/bin/apt-get -y -o Acquire::ForceIPv4=true \
-    install curl ca-certificates git ripgrep unzip less nano tmux htop procps \
-    iproute2 iw nmap tcpdump net-tools dnsutils netcat-openbsd socat rsync \
-    whois traceroute mtr-tiny usbutils wireless-tools arp-scan hping3 \
-    python3 python3-pip file jq tree zstd xz-utils sshfs fuse3 openssh-client \
-    tzdata sudo || exit 1
-if ! chroot "$CH" /usr/bin/id lab >/dev/null 2>&1; then
-    log "creating user lab"
-    chroot "$CH" /usr/sbin/useradd -m -s /bin/bash lab || exit 1
-    chroot "$CH" /usr/bin/passwd -d lab >/dev/null 2>&1 || true
+
+# --- stage: apt ------------------------------------------------------------
+apt_update() {
+    run_chroot /usr/bin/apt-get -y \
+        -o Acquire::ForceIPv4=true -o Acquire::Retries=3 \
+        -o APT::Update::Error-Mode=any update
+}
+apt_install() {
+    run_chroot /usr/bin/apt-get -y \
+        -o Acquire::ForceIPv4=true -o Acquire::Retries=3 \
+        -o Dpkg::Options::=--force-confold install "$@"
+}
+if [ "$REPAIR" = 1 ] || [ ! -f "$CH/.stage-apt" ]; then
+    log "apt update/install"
+    i=0
+    until apt_update; do
+        i=$((i+1))
+        [ $i -ge 3 ] && fail "apt-get update failed after 3 attempts"
+        log "apt update failed, retry $i/3"
+        sleep 5
+    done
+    i=0
+    until apt_install \
+        curl ca-certificates git ripgrep unzip less nano tmux htop procps \
+        iproute2 iw nmap tcpdump net-tools dnsutils netcat-openbsd socat rsync \
+        whois traceroute mtr-tiny usbutils wireless-tools arp-scan hping3 \
+        python3 python3-pip file jq tree zstd xz-utils sshfs fuse3 openssh-client \
+        tzdata sudo; do
+        i=$((i+1))
+        [ $i -ge 3 ] && fail "apt-get install failed after 3 attempts"
+        log "apt install failed, retry $i/3"
+        run_chroot /usr/bin/apt-get -y -f install || true
+        sleep 5
+    done
+    touch "$CH/.stage-apt"
+else
+    log "apt stage already done"
 fi
+
+if ! run_chroot /usr/bin/id lab >/dev/null 2>&1; then
+    log "creating user lab"
+    run_chroot /usr/sbin/useradd -m -s /bin/bash lab || fail "useradd failed"
+    run_chroot /usr/bin/passwd -d lab >/dev/null 2>&1 || true
+fi
+
+# --- stage: plugins --------------------------------------------------------
 if [ -f "$PL/plugins.tar" ]; then
     log "installing plugins"
     PLUGDIR=$CH/usr/local/lib/phone-lab/plugins
-    rm -rf "$PLUGDIR"
+    if [ "$REPAIR" = 1 ]; then rm -rf "$PLUGDIR"; fi
     mkdir -p "$PLUGDIR"
-    tar -xf "$PL/plugins.tar" -C "$PLUGDIR" || exit 1
+    tar -xf "$PL/plugins.tar" -C "$PLUGDIR" || fail "cannot unpack plugins"
     chown -R root:root "$PLUGDIR"
     find "$PLUGDIR" -name run -exec chmod 755 {} \;
     find "$PLUGDIR" -name install.sh -exec chmod 755 {} \;
@@ -79,46 +168,80 @@ if [ -f "$PL/plugins.tar" ]; then
         fi
         if [ -f "$d/install.sh" ]; then
             log "plugin $name: install"
-            env TMPDIR=/tmp HOME=/root \
-                chroot "$CH" /bin/sh "/usr/local/lib/phone-lab/plugins/$name/install.sh" || \
+            run_chroot /bin/sh "/usr/local/lib/phone-lab/plugins/$name/install.sh" || \
                 log "plugin $name: install failed"
         fi
     done
 fi
+
+# --- stage: ssh key --------------------------------------------------------
 mkdir -p "$CH/root/.ssh"
-cp "$PL/phone_lab_key" "$CH/root/.ssh/id_ed25519"
-chmod 700 "$CH/root/.ssh"; chmod 600 "$CH/root/.ssh/id_ed25519"
-if [ ! -x "$CH/usr/local/bin/opencode" ] || \
-   ! chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/bin:/bin \
-        /usr/local/bin/opencode --version 2>/dev/null | grep -q '^opencode v2'; then
-    log "installing opencode 2.x"
-    tar -xzf "$PL/opencode.tar.gz" -C "$CH/usr/local/bin" || exit 1
-    chmod 755 "$CH/usr/local/bin/opencode"
-    chown root:root "$CH/usr/local/bin/opencode"
+chmod 700 "$CH/root/.ssh"
+if [ -f "$PL/phone_lab_key" ]; then
+    cp "$PL/phone_lab_key" "$CH/root/.ssh/id_ed25519"
+elif [ ! -f "$CH/root/.ssh/id_ed25519" ]; then
+    log "generating SSH key for the chroot"
+    run_chroot /usr/bin/ssh-keygen -q -t ed25519 -N '' \
+        -C "phone-lab@$(getprop ro.product.model 2>/dev/null || echo phone)" \
+        -f /root/.ssh/id_ed25519 || log "warning: ssh-keygen failed"
 fi
+chmod 600 "$CH/root/.ssh/id_ed25519" 2>/dev/null || true
+chmod 644 "$CH/root/.ssh/id_ed25519.pub" 2>/dev/null || true
+if [ -f "$CH/root/.ssh/id_ed25519.pub" ] && [ -n "$TUX" ]; then
+    # Make the public key available to the user for PC setup.
+    mkdir -p /data/data/com.termux/files/home/.ssh 2>/dev/null
+    cp "$CH/root/.ssh/id_ed25519.pub" \
+        /data/data/com.termux/files/home/.ssh/phone-lab-test.pub 2>/dev/null || true
+    chown -R "$TUX:$TUX" /data/data/com.termux/files/home/.ssh 2>/dev/null || true
+fi
+
+# --- stage: opencode -------------------------------------------------------
+if [ -f "$PL/opencode.tar.gz" ] || [ -f "$PL/opencode-linux-arm64.tar.gz" ]; then
+    OC_TAR=$PL/opencode.tar.gz
+    [ -f "$OC_TAR" ] || OC_TAR=$PL/opencode-linux-arm64.tar.gz
+    if [ "$REPAIR" = 1 ] || [ ! -x "$CH/usr/local/bin/opencode" ] || \
+       ! run_chroot /usr/local/bin/opencode --version 2>/dev/null | grep -q '^opencode v2'; then
+        log "installing opencode 2.x"
+        tar -xzf "$OC_TAR" -C "$CH/usr/local/bin" || fail "cannot unpack opencode"
+        chmod 755 "$CH/usr/local/bin/opencode"
+        chown root:root "$CH/usr/local/bin/opencode"
+    fi
+elif [ ! -x "$CH/usr/local/bin/opencode" ]; then
+    log "warning: opencode payload missing; run bootstrap with --download"
+fi
+
 mkdir -p "$CH/home/lab/.config/opencode"
 if [ ! -f "$CH/home/lab/.config/opencode/opencode.json" ]; then
-    printf '{\n  "$schema": "https://opencode.ai/config.json"\n}\n' > "$CH/home/lab/.config/opencode/opencode.json"
+    printf '{\n  "$schema": "https://opencode.ai/config.json"\n}\n' \
+        > "$CH/home/lab/.config/opencode/opencode.json"
 fi
 chown -R 1000:1000 "$CH/home/lab/.config" 2>/dev/null
+
+# --- stage: boot service ---------------------------------------------------
 mkdir -p /data/adb/service.d
-cp "$PL/service.sh" /data/adb/service.d/00-phone-lab.sh
-chmod 755 /data/adb/service.d/00-phone-lab.sh
+if [ -f "$PL/service.sh" ]; then
+    cp "$PL/service.sh" /data/adb/service.d/00-phone-lab-test.sh
+    chmod 755 /data/adb/service.d/00-phone-lab-test.sh
+fi
+
+# --- stage: Termux commands ------------------------------------------------
 if [ -n "$TUX" ]; then
-    log "installing Termux commands (linux, pl, zapret, usb-hid, pcmount, pcumount)"
-    for pair in "termux-linux.sh:linux" "termux-usb-hid.sh:usb-hid" "termux-zapret.sh:zapret" \
-                "termux-pcmount.sh:pcmount" "termux-pcumount.sh:pcumount" "termux-pl.sh:pl"; do
+    log "installing Termux commands (linux-test, pl-test, zapret-test, usb-hid-test, pcmount-test, pcumount-test)"
+    for pair in "termux-linux.sh:linux-test" "termux-usb-hid.sh:usb-hid-test" "termux-zapret.sh:zapret-test" \
+                "termux-pcmount.sh:pcmount-test" "termux-pcumount.sh:pcumount-test" "termux-pl.sh:pl-test"; do
         src=${pair%%:*}; dst=${pair##*:}
+        [ -f "$PL/$src" ] || continue
         cp "$PL/$src" "/data/data/com.termux/files/usr/bin/$dst"
         chmod 755 "/data/data/com.termux/files/usr/bin/$dst"
         chown "$TUX:$TUX" "/data/data/com.termux/files/usr/bin/$dst"
     done
     mkdir -p /data/data/com.termux/files/home/.shortcuts
-    printf '#!/data/data/com.termux/files/usr/bin/sh\n/data/linux/bin/zapret toggle\n' \
-        > /data/data/com.termux/files/home/.shortcuts/zapret-toggle
-    chmod 755 /data/data/com.termux/files/home/.shortcuts/zapret-toggle
+    printf '#!/data/data/com.termux/files/usr/bin/sh\n/data/linux-test/bin/zapret toggle\n' \
+        > /data/data/com.termux/files/home/.shortcuts/zapret-toggle-test
+    chmod 755 /data/data/com.termux/files/home/.shortcuts/zapret-toggle-test
     chown -R "$TUX:$TUX" /data/data/com.termux/files/home/.shortcuts
 fi
-touch "$FLAG"
+
+touch /data/linux-test/.debian-chroot-installed "$CH/.debian-chroot-installed"
 log "done"
 "$BIN/status.sh"

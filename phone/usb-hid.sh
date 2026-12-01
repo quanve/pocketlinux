@@ -3,15 +3,34 @@ TEXT="${1:-hello}"
 DELAY="${2:-3}"
 G=/config/usb_gadget/g1
 HIDF=$G/functions/hid.usb0
-LOG=/data/local/tmp/usb-hid.log
+LOG=/data/local/tmp/usb-hid-test.log
 exec >>"$LOG" 2>&1
 echo "=== $(date) text=[$TEXT] delay=$DELAY"
+find_udc() {
+    for f in /sys/class/udc/*; do
+        [ -e "$f" ] && { basename "$f"; return 0; }
+    done
+    cat "$G/UDC" 2>/dev/null
+}
+UDC=$(find_udc)
+SAVED_CONFIG=$(getprop sys.usb.config 2>/dev/null)
+case "$SAVED_CONFIG" in
+    *mtp*|*ptp*) ;;
+    *) SAVED_CONFIG=mtp,adb ;;
+esac
+restore_usb() {
+    setprop sys.usb.config none 2>/dev/null
+    sleep 1
+    setprop sys.usb.config "$SAVED_CONFIG"
+    setprop sys.usb.ffs.ready 1 2>/dev/null
+    setprop ctl.start adbd 2>/dev/null
+}
 cleanup() {
     echo "" > "$G/UDC" 2>/dev/null
     rm -f "$G/configs/b.1/f5"
     rmdir "$HIDF" 2>/dev/null
-    setprop sys.usb.config adb
-    echo "[hid] restored adb"
+    restore_usb
+    echo "[hid] restored $SAVED_CONFIG"
 }
 trap 'cleanup; exit 1' INT TERM HUP
 [ -e /dev/hidg0 ] && { echo "[hid] /dev/hidg0 already exists"; exit 1; }
@@ -25,8 +44,8 @@ echo 1 > "$HIDF/subclass"
 echo 8 > "$HIDF/report_length"
 printf '\x05\x01\x09\x06\xa1\x01\x05\x07\x19\xe0\x29\xe7\x15\x00\x25\x01\x75\x01\x95\x08\x81\x02\x95\x01\x75\x08\x81\x03\x95\x05\x75\x01\x05\x08\x19\x01\x29\x05\x91\x02\x95\x01\x75\x03\x91\x03\x95\x06\x75\x08\x15\x00\x25\x65\x05\x07\x19\x00\x29\x65\x81\x00\xc0' > "$HIDF/report_desc"
 cd "$G" || { cleanup; exit 1; }
-ln -s functions/hid.usb0 configs/b.1/f5 || { echo "[hid] symlink failed"; cleanup; exit 1; }
-echo musb-hdrc.1.auto > "$G/UDC" || { echo "[hid] bind failed"; cleanup; exit 1; }
+ln -s "$G/functions/hid.usb0" configs/b.1/f5 || { echo "[hid] symlink failed"; cleanup; exit 1; }
+echo "$UDC" > "$G/UDC" || { echo "[hid] bind failed"; cleanup; exit 1; }
 sleep 2
 [ -e /dev/hidg0 ] || { echo "[hid] no /dev/hidg0"; cleanup; exit 1; }
 echo "[hid] bound, waiting ${DELAY}s"

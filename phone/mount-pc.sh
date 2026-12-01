@@ -1,9 +1,9 @@
 #!/system/bin/sh
-CH=/data/linux/debian
+CH=/data/linux-test/debian
 TARGET="${1:-${PL_PC_TARGET:-quanve@127.0.0.1}}"
-PORT="${2:-2222}"
+PORT="${2:-2223}"
 REMOTE="${3:-${PL_PC_REMOTE:-/home/quanve}}"
-/data/linux/bin/mount-chroot.sh
+/data/linux-test/bin/mount-chroot.sh
 if grep -q " $CH/mnt/pc " /proc/mounts; then
     echo "pc: already mounted at $CH/mnt/pc"
     exit 0

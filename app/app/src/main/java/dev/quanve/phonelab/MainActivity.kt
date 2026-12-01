@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PhoneLabApp() {
     val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("phone-lab", Context.MODE_PRIVATE) }
+    val prefs = remember { ctx.getSharedPreferences("phone-lab-test", Context.MODE_PRIVATE) }
     var screen by rememberSaveable { mutableStateOf(Screen.STATUS) }
     var status by remember { mutableStateOf(Status()) }
     var busy by remember { mutableStateOf(false) }
@@ -116,13 +116,13 @@ fun PhoneLabApp() {
             ModalDrawerSheet {
                 Column(Modifier.padding(24.dp)) {
                     Text(
-                        "phone-lab",
+                        "phone-lab test",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "RMX3834 · Debian · root",
+                        "RMX3834 · Debian · root · TEST",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -158,7 +158,7 @@ fun PhoneLabApp() {
                         Column {
                             Text(screen.title, style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "phone-lab · RMX3834",
+                                "phone-lab test · RMX3834",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

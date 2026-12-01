@@ -6,7 +6,7 @@ description: Check and use the PC bridge: pcsh status, run commands on Linux or 
 # PC bridge
 
 `pcsh` runs commands on a PC that connected to the phone over the shared
-network (the bridge listens on `192.168.0.3:4444`). Every command starts a new
+network (the bridge listens on `192.168.0.3:4454`). Every command starts a new
 process: `cd`, variables, and stdin do not persist between calls.
 
 ## Commands

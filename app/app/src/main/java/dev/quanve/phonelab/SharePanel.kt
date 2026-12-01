@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,19 +63,23 @@ fun SharePanel(
         mutableStateOf(prefs.getString("a_share_dir", workspace) ?: workspace)
     }
     var advanced by remember { mutableStateOf(false) }
+    var wipeSizeMb by remember { mutableStateOf<Int?>(null) }
+    var growMb by remember {
+        mutableStateOf(prefs.getInt("a_share_grow_mb", 8192).toString())
+    }
 
     fun scriptPath(): String {
-        val installed = "/data/linux/bin/usb-share.sh"
-        val tmp = "/data/local/tmp/usb-share.sh"
+        val installed = "/data/linux-test/bin/usb-share.sh"
+        val tmp = "/data/local/tmp/usb-share-test.sh"
         return if (java.io.File(installed).exists()) installed else tmp
     }
 
     fun hostDir(p: String): String {
         val t = p.trim().trimEnd('/')
-        if (t.isEmpty()) return "/data/linux/debian/root/work"
-        if (t.startsWith("/data/linux/debian/")) return t
+        if (t.isEmpty()) return "/data/linux-test/debian/root/work"
+        if (t.startsWith("/data/linux-test/debian/")) return t
         if (t.startsWith("/data/")) return t
-        return "/data/linux/debian$t"
+        return "/data/linux-test/debian$t"
     }
 
     fun parse(text: String): ShareInfo {
@@ -122,7 +127,7 @@ fun SharePanel(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        SectionCard("USB flash drive · PHONELAB") {
+        SectionCard("USB flash drive · PHONELABTEST") {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(
                     info.title,
@@ -190,9 +195,8 @@ fun SharePanel(
             }
             SectionCard("Drive") {
                 InfoText(
-                    "FAT32 image at /data/linux/share.img, " +
-                        "${info.sizeMb.coerceAtLeast(4096)} MB. Created automatically on first use. " +
-                        "Resizing is planned, not available yet."
+                    "FAT32 image at /data/linux-test/share.img, " +
+                        "${info.sizeMb.coerceAtLeast(0)} MB. Created automatically on first use."
                 )
                 SecondaryButton("REFRESH STATUS", { run("status") }, Modifier.fillMaxWidth())
                 SecondaryButton("RECOVER USB CONNECTION", { run("reset") }, Modifier.fillMaxWidth())
@@ -210,6 +214,66 @@ fun SharePanel(
                             "GIVE TO COMPUTER unmounts it automatically."
                     )
                 }
+            }
+            SectionCard("Drive size") {
+                InfoText("Create a new empty drive. This deletes every file on it.")
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(1, 2, 4, 8, 16, 32).forEach { gb ->
+                        TextButton(
+                            onClick = { wipeSizeMb = gb * 1024 },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("${gb}G", fontSize = 11.sp) }
+                    }
+                }
+                InfoText("Grow the existing drive and keep its files. Shrinking is not supported.")
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        growMb,
+                        {
+                            growMb = it.filter { c -> c.isDigit() }
+                            prefs.edit()
+                                .putInt("a_share_grow_mb", growMb.toIntOrNull() ?: 8192)
+                                .apply()
+                        },
+                        label = { Text("new size, MB") },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontFamily = FontFamily.Monospace, fontSize = 12.sp
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        growMb.toIntOrNull()?.let { run("resize", it.toString()) }
+                    }) { Text("GROW") }
+                }
+            }
+            if (wipeSizeMb != null) {
+                val mb = wipeSizeMb!!
+                AlertDialog(
+                    onDismissRequest = { wipeSizeMb = null },
+                    title = { Text("Reset the drive?") },
+                    text = {
+                        Text(
+                            "A new empty ${mb / 1024} GB FAT32 drive will be created. " +
+                                "All current files will be deleted. This cannot be undone."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            wipeSizeMb = null
+                            run("wipe", "--yes", mb.toString())
+                        }) { Text("RESET DRIVE") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { wipeSizeMb = null }) { Text("Cancel") }
+                    }
+                )
             }
         }
     }

@@ -1,5 +1,5 @@
 #!/system/bin/sh
-PIDFILE=/data/local/tmp/ocserve.pid
+PIDFILE=/data/local/tmp/ocserve-test.pid
 if [ ! -f "$PIDFILE" ]; then
     echo "opencode server: no pidfile"
     exit 0

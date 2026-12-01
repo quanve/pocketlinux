@@ -1,5 +1,5 @@
 #!/system/bin/sh
-CH=/data/linux/debian
+CH=/data/linux-test/debian
 if ! grep -q " $CH/mnt/pc " /proc/mounts; then
     echo "pc: not mounted"
     exit 0

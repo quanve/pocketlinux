@@ -1,9 +1,9 @@
 #!/system/bin/sh
-CH=/data/linux/debian
-LOG=/data/local/tmp/pc-bridge.log
-PIDFILE=/data/local/tmp/pc-bridge.pid
-PC_PORT=${PL_PC_PORT:-4444}
-CTL_PORT=${PL_PC_CTL_PORT:-4445}
+CH=/data/linux-test/debian
+LOG=/data/local/tmp/pc-bridge-test.log
+PIDFILE=/data/local/tmp/pc-bridge-test.pid
+PC_PORT=${PL_PC_PORT:-4454}
+CTL_PORT=${PL_PC_CTL_PORT:-4455}
 is_running() {
     [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null
 }
@@ -12,13 +12,13 @@ start() {
         echo "pc-bridge already running (pid $(cat "$PIDFILE"), port $PC_PORT)"
         return 0
     fi
-    LOCK=/data/local/tmp/pc-bridge.lock
+    LOCK=/data/local/tmp/pc-bridge-test.lock
     if ! mkdir "$LOCK" 2>/dev/null; then
         echo "pc-bridge start already in progress"
         return 0
     fi
     trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM HUP
-    /data/linux/bin/mount-chroot.sh >/dev/null 2>&1 || true
+    /data/linux-test/bin/mount-chroot.sh >/dev/null 2>&1 || true
     setsid /system/bin/sh -c "echo \$\$ > '$PIDFILE'; exec chroot '$CH' /usr/bin/env -i \
         HOME=/root LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin \
         PYTHONDONTWRITEBYTECODE=1 \

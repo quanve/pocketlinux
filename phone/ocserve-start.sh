@@ -1,9 +1,9 @@
 #!/system/bin/sh
-CH=/data/linux/debian
+CH=/data/linux-test/debian
 PWFILE=$CH/root/.config/phone-lab/server-password
-LOG=/data/local/tmp/ocserve.log
-PIDFILE=/data/local/tmp/ocserve.pid
-PORT=${PL_OC_PORT:-4096}
+LOG=/data/local/tmp/ocserve-test.log
+PIDFILE=/data/local/tmp/ocserve-test.pid
+PORT=${PL_OC_PORT:-4097}
 mkdir -p "$(dirname "$PWFILE")"
 if [ ! -s "$PWFILE" ]; then
     head -c 32 /dev/urandom | base64 | tr -d '\n' > "$PWFILE"

@@ -1,0 +1,21 @@
+#!/system/bin/sh
+# Run a command inside the Debian chroot with a clean environment.
+# Android exports TMPDIR=/data/local/tmp and other variables that do not exist
+# inside Debian; leaking them breaks apt/dpkg maintainer scripts. Always use
+# this helper instead of a bare `chroot`.
+#
+#   pl-chroot /bin/bash -lc 'apt-get update'
+#   pl-chroot apt-get -y install curl
+CH=${PL_CHROOT:-/data/linux-test/debian}
+if [ ! -x "$CH/bin/sh" ]; then
+    echo "pl-chroot: no Debian rootfs at $CH" >&2
+    exit 1
+fi
+exec env -i \
+    HOME=/root \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    TMPDIR=/tmp \
+    TERM="${TERM:-xterm}" \
+    LANG="${LANG:-C.UTF-8}" \
+    DEBIAN_FRONTEND=noninteractive \
+    chroot "$CH" "$@"

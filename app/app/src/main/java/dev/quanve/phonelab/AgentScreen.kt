@@ -781,7 +781,7 @@ fun AgentScreen(
                                     SecondaryButton("STOP", { stopServer() }, Modifier.weight(1f))
                                     SecondaryButton("REFRESH", { ensureServer(false) }, Modifier.weight(1f))
                                 }
-                                InfoText("Runs on 127.0.0.1:4096. Password: ${OpencodeApi.PW_FILE}")
+                                InfoText("Runs on 127.0.0.1:4097. Password: ${OpencodeApi.PW_FILE}")
                             }
                         }
                     }

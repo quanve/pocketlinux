@@ -2,9 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 serial=$(pc/check-device.sh)
-APPUID=$(adb -s "$serial" shell "cmd package list packages -U dev.quanve.phonelab" \
+APPUID=$(adb -s "$serial" shell "cmd package list packages --user 0 -U dev.quanve.phonelab.test" \
     | tr -d '\r' | sed -n 's/.*uid:\([0-9]*\).*/\1/p')
-adb -s "$serial" uninstall dev.quanve.phonelab || true
+adb -s "$serial" uninstall dev.quanve.phonelab.test || true
 if [ -n "$APPUID" ]; then
     adb -s "$serial" shell "su -c 'magisk --sqlite \"DELETE FROM policies WHERE uid=$APPUID;\"'" || true
 fi

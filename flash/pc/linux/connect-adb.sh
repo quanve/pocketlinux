@@ -20,14 +20,14 @@ if ! ss -ltn 2>/dev/null | grep -q ':22 '; then
     say "starting sshd..."
     start_sshd
 fi
-adb -s "$serial" reverse --remove tcp:2222 >/dev/null 2>&1 || true
-adb -s "$serial" reverse tcp:2222 tcp:22 >/dev/null
-say "channel: phone 127.0.0.1:2222 -> PC sshd :22"
+adb -s "$serial" reverse --remove tcp:2223 >/dev/null 2>&1 || true
+adb -s "$serial" reverse tcp:2223 tcp:22 >/dev/null
+say "channel: phone 127.0.0.1:2223 -> PC sshd :22"
 target=${PL_PC_TARGET:-${USER:-$(id -un)}@127.0.0.1}
 remote=${PL_PC_REMOTE:-$HOME}
 say "mounting $target:$remote..."
-adb -s "$serial" shell su -c "/data/linux/bin/mount-pc.sh $(shq "$target") 2222 $(shq "$remote")"
+adb -s "$serial" shell su -c "/data/linux-test/bin/mount-pc.sh $(shq "$target") 2223 $(shq "$remote")"
 say "--- phone status ---"
-adb -s "$serial" shell su -c /data/linux/bin/status.sh
+adb -s "$serial" shell su -c /data/linux-test/bin/status.sh
 say "---"
 say "Phone (Termux): linux   ->   cd /mnt/pc   ->   opencode"

@@ -1,44 +1,63 @@
 #!/data/data/com.termux/files/usr/bin/sh
-SU=/system/xbin/su
-CH=/data/linux/debian
+SU=
+for s in /system/bin/su /system/xbin/su /debug_ramdisk/su /sbin/su; do
+    [ -x "$s" ] && { SU=$s; break; }
+done
+[ -n "$SU" ] || SU=su
+BIN=/data/linux-test/bin
 shq() {
     printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
 }
 in_chroot() {
-    cmd="chroot $CH /usr/bin/env -i HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /usr/local/bin/pl"
+    cmd="$BIN/pl-chroot /usr/local/bin/pl"
     for a in "$@"; do
         cmd="$cmd $(shq "$a")"
     done
-    exec $SU -c "$cmd"
+    exec "$SU" -c "$cmd"
 }
 case "${1:-help}" in
     status)
-        exec $SU -c /data/linux/bin/status.sh
+        exec "$SU" -c "$BIN/status.sh"
+        ;;
+    doctor)
+        exec "$SU" -c "$BIN/pl-chroot /usr/local/bin/pl doctor"
+        ;;
+    repair|uninstall)
+        action=$1
+        shift
+        exec "$SU" -c "sh /data/linux-test/bootstrap.sh --$action $(printf '%s ' "$@")"
+        ;;
+    shell)
+        exec "$SU" -c "$BIN/pl-chroot /bin/bash -l"
         ;;
     zapret)
         shift
-        exec zapret "$@"
+        exec "$SU" -c "$BIN/zapret $(printf '%s ' "$@")"
         ;;
     hid)
         shift
-        exec usb-hid "$@"
+        exec "$SU" -c "$BIN/usb-hid.sh $(printf '%s ' "$@")"
         ;;
     pcmount)
         shift
-        exec pcmount "$@"
+        exec "$SU" -c "$BIN/mount-pc-net.sh $(printf '%s ' "$@")"
         ;;
     pcumount)
-        exec pcumount
+        exec "$SU" -c "$BIN/umount-pc.sh"
         ;;
     help|"")
         cat <<'EOS'
 pl - phone-lab
-  pl status                chroot/sshfs/zapret status
+  pl status                chroot/agent/share status
+  pl doctor                check the installation
+  pl repair                reinstall broken stages
+  pl uninstall             remove the chroot and helpers
+  pl shell                 root shell inside Debian
   pl zapret on|off|status  control zapret
   pl hid "text" [delay]    type text on the PC over USB HID
   pl pcmount user@host [port] [path]
   pl pcumount
-  pl share status|local|sync [dir]|export [dir]|import|off
+  pl share status|local|sync [dir]|export [dir]|import|reset|off
   pl plugins
   pl <plugin> [args]
 EOS
