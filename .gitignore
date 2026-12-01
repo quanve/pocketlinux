@@ -26,3 +26,5 @@ flash/CHECKSUMS.txt
 logs/
 .obsidian/
 .DS_Store
+
+plugins/lean/

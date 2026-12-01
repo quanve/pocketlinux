@@ -12,7 +12,7 @@ as root).
 
 ## Commands
 
-- `share status` — image, state (`local` / `exported` / `none`), and mount point.
+- `share status` — drive size, state (`local` / `exported` / `none`), file count.
 - `share local` — mount the image for the phone and the agent at `/mnt/share`.
 - `share sync [DIR]` — copy `DIR` (default `/root/work`) into the image.
   The image must be mounted locally.
@@ -21,6 +21,9 @@ as root).
   disabled while the drive is exported.
 - `share import` — take the drive back from the PC and mount the image again.
   USB returns to the mode it had before export (usually MTP + adb).
+- `share reset` — recover USB without replugging: stop the export, remove the
+  mass-storage function, restore adb/MTP and mount the image locally. Use it when
+  the PC no longer sees the phone after `import`.
 - `share off` — unmount the image locally.
 - `share init [MB]` — create the image (default 4096 MB) only if it does not exist.
 
@@ -32,11 +35,15 @@ as root).
 3. Put results in the workspace and copy them into the image:
    `share sync /root/work/study/<...>`, or write directly to `/mnt/share`
    after `share local`.
-4. To hand files to the user on a PC: `share export <folder>`.
-   Tell the user that the `PHONELAB` drive is connected and can be copied.
+4. When the work is done, **always** hand the drive to the PC: `share export`
+   (or `share export <folder>` to copy the folder first), then `share status`
+   and check that state is `exported`. Do not leave the drive in `local` unless
+   the user explicitly asks for that.
 5. When the user says copying is finished: `share import`, then check
    `share status`. Files written from the PC appear in `/mnt/share` after import.
-6. `share init` never overwrites an existing image. Do not call it without need.
+6. If adb or MTP does not come back after `import`, run `share reset` instead of
+   asking for a cable replug. Replug only if `reset` also fails.
+7. `share init` never overwrites an existing image. Do not call it without need.
 
 ## Important
 

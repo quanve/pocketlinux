@@ -4,6 +4,30 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Optional app plugins live in <repo>/plugins/<name>/app/ and are packaged into
+// the APK as assets/plugins/<name>/*. A plugin without app/ stays shell-only.
+val pluginAssetsRoot = layout.buildDirectory.dir("generated/pluginAssets").get().asFile
+pluginAssetsRoot.mkdirs()
+
+val syncPluginUi = tasks.register<Copy>("syncPluginUi") {
+    from(rootProject.file("../plugins")) {
+        include("*/app/**")
+        eachFile {
+            val segments = relativePath.segments
+            relativePath = org.gradle.api.file.RelativePath(
+                true,
+                segments[0],
+                *segments.drop(2).toTypedArray()
+            )
+        }
+        includeEmptyDirs = false
+    }
+    into(pluginAssetsRoot.resolve("plugins"))
+}
+
+tasks.matching { it.name.contains("Assets") && it.name != "syncPluginUi" }
+    .configureEach { dependsOn(syncPluginUi) }
+
 android {
     namespace = "dev.quanve.phonelab"
     compileSdk = 35
@@ -36,6 +60,7 @@ android {
     sourceSets {
         getByName("main") {
             assets.srcDir("../../pc/bootstrap")
+            assets.srcDir(layout.buildDirectory.dir("generated/pluginAssets"))
         }
     }
     packaging {

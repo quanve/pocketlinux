@@ -16,8 +16,8 @@ Magisk modules; the ROM and the vendor partition are not modified.
 - **USB share**: expose a FAT32 image as a normal `PHONELAB` flash drive, with
   MTP and adb restored automatically on import.
 - **zapret control** for a separately installed zapret Magisk module.
-- **Plugins**: add a command, an agent skill, or a small feature without editing
-  the core.
+- **Plugins**: add a command, an agent skill, a prompt mode, or app UI without
+  editing the core.
 
 ## Requirements
 
@@ -121,7 +121,7 @@ pl zapret on|off|status
 pl hid "hello"
 pl pcmount user@host
 pl pcumount
-pl share status|local|sync [dir]|export [dir]|import|off
+pl share status|local|sync [dir]|export [dir]|import|reset|off
 pl plugins
 pl <plugin> [args]
 ```
@@ -160,7 +160,13 @@ Only one side writes at a time:
 share status
 share export /root/work      # phone -> PC; MTP and adb turn off
 share import                 # PC -> phone; MTP and adb return
+share reset                  # recover USB if adb/MTP did not return
 ```
+
+After `import`, the script checks that the USB gadget is really bound and retries
+with `svc usb resetUsbGadget` if needed, so a cable replug is usually not
+required. The same recovery is available as `RECOVER USB CONNECTION` in the
+app's SHARE → Advanced section.
 
 The agent has the `usb-share` skill and can manage the drive itself.
 
@@ -173,7 +179,8 @@ plugins/<name>/
 ├── plugin.conf          # NAME and DESCRIPTION
 ├── run                  # executable; receives arguments after `pl <name>`
 ├── install.sh           # optional; runs inside the chroot
-└── skill/SKILL.md       # optional; installed as an opencode skill
+├── skill/SKILL.md       # optional; installed as an opencode skill
+└── app/plugin.json      # optional; adds UI to the Android app
 ```
 
 Example:
@@ -191,6 +198,49 @@ To add a feature:
 
 Plugins are installed to `/usr/local/lib/phone-lab/plugins/<name>` inside the
 chroot. Skills are installed to `/root/.config/opencode/skills/<name>`.
+
+### App UI extensions
+
+A plugin can add UI to the Android app without touching the Kotlin sources. Put
+a manifest in `plugins/<name>/app/plugin.json`; the Gradle task `syncPluginUi`
+packages every `plugins/*/app/` tree into the APK as `assets/plugins/<name>/`,
+and the app renders it generically.
+
+```json
+{
+  "id": "lean",
+  "name": "LEAN",
+  "description": "Autonomous low-traffic mode",
+  "agent": {
+    "toggle": {
+      "label": "LEAN",
+      "offLabel": "NORMAL",
+      "default": false,
+      "instruction": "instruction.md",
+      "decisionRule": "Do not ask questions; pick the simplest option.",
+      "hint": "Shown under the task field when the toggle is on."
+    },
+    "newAction": {
+      "label": "FILES ARE ON THE SHARE",
+      "task": "Text inserted into the task field",
+      "enableToggle": true
+    }
+  }
+}
+```
+
+- `toggle` adds a chip to the Agent bar. Turning it on attaches `instruction.md`
+  to the current session as a durable opencode instruction under the key
+  `plugin.<id>`, so it also applies to messages sent later. Turning it off
+  removes the entry.
+- `decisionRule` replaces the `{{decision_rule}}` placeholder in the prompt
+  template for new sessions while the toggle is on.
+- `newAction` adds a button on NEW that fills the task field; `enableToggle`
+  switches the plugin's toggle on at the same time.
+- `app/` is optional. A plugin without it is shell-only (`pl <name>` works, the
+  app shows nothing).
+- Plugin UI is packaged at build time: rebuild and reinstall the APK after
+  changing `app/`. Runtime hot-loading is not implemented.
 
 Private plugins can be kept out of git. Add the directory to `.gitignore`;
 use `git add -f` only when you intend to publish it.

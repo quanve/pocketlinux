@@ -15,7 +15,8 @@ plugins/<name>/
 ├── plugin.conf          # NAME and DESCRIPTION
 ├── run                  # executable; receives all arguments after `pl <name>`
 ├── install.sh           # optional; runs inside the Debian chroot
-└── skill/SKILL.md       # optional; installed as an opencode skill
+├── skill/SKILL.md       # optional; installed as an opencode skill
+└── app/plugin.json      # optional; adds UI to the Android app
 ```
 
 ## Usage
@@ -31,7 +32,8 @@ pl example hello
 3. Edit `run`. It can be any executable script; use `/bin/sh`, bash, Python,
    or a compiled binary.
 4. Add `skill/SKILL.md` if the opencode agent should discover the plugin.
-5. Run `./install.sh` again to deploy the plugin into the chroot.
+5. Add `app/plugin.json` if the plugin should add buttons or toggles to the app.
+6. Run `./install.sh` again to deploy the plugin into the chroot.
 
 Plugin commands are installed under `/usr/local/lib/phone-lab/plugins/<name>`
 inside the chroot. The `pl` dispatcher runs `run` with the remaining arguments.

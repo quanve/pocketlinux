@@ -22,20 +22,50 @@ save_usb_config() {
     esac
     log "saved usb config: $(cat "$PREV")"
 }
+usb_bound() { [ -n "$(cat "$G/UDC" 2>/dev/null)" ]; }
+
 restore_usb() {
     prev=$(cat "$PREV" 2>/dev/null)
     case "$prev" in
         *mtp*|*ptp*) ;;
         *) prev=mtp,adb ;;
     esac
+    # Some vendor init ignores sys.usb.config=none and leaves the property
+    # unchanged. Force a real transition, otherwise Android reuses the stale
+    # gadget and adb/MTP only come back after a cable replug.
+    cur=$(getprop sys.usb.config 2>/dev/null)
+    if [ "$cur" = "$prev" ]; then
+        setprop sys.usb.config adb
+        sleep 1
+    fi
     setprop sys.usb.config none
     sleep 1
     setprop sys.usb.config "$prev"
     setprop sys.usb.ffs.ready 1 2>/dev/null
     setprop ctl.start adbd 2>/dev/null
-    sleep 1
+    i=0
+    while ! usb_bound && [ $i -lt 20 ]; do sleep 0.25; i=$((i+1)); done
+    if ! usb_bound; then
+        log "restore: UDC empty after '$prev', resetting Android gadget"
+        svc usb resetUsbGadget >/dev/null 2>&1 || true
+        sleep 1
+        setprop sys.usb.config "$prev"
+        setprop sys.usb.ffs.ready 1 2>/dev/null
+        setprop ctl.start adbd 2>/dev/null
+        i=0
+        while ! usb_bound && [ $i -lt 20 ]; do sleep 0.25; i=$((i+1)); done
+    fi
+    if ! usb_bound; then
+        log "restore: still unbound, falling back to adb"
+        setprop sys.usb.config adb
+        sleep 1
+    fi
     rm -f "$PREV" "$PENDING"
-    say "USB restored: $(getprop sys.usb.config) (file transfer + adb)"
+    if usb_bound; then
+        say "USB restored: $(getprop sys.usb.config)"
+    else
+        say "USB restore failed; run 'share reset' or replug the cable"
+    fi
 }
 free_loop() { losetup -f 2>/dev/null; }
 ensure_dir() { mkdir -p "$MNT" || return 1; }
@@ -104,6 +134,31 @@ do_sync() {
     sync
     say "copied: $(ls -A "$MNT" | wc -l) top-level entries"
 }
+gadget_unbind() {
+    # Writing the UDC directly is reliable; sys.usb.config=none is sometimes
+    # ignored by vendor init, and it may also rebuild the gadget afterwards.
+    [ -e "$G/UDC" ] && echo "" >"$G/UDC" 2>/dev/null
+    i=0
+    while [ -n "$(cat "$G/UDC" 2>/dev/null)" ] && [ $i -lt 40 ]; do sleep 0.25; i=$((i+1)); done
+    [ -z "$(cat "$G/UDC" 2>/dev/null)" ]
+}
+gadget_bind_once() {
+    mkdir -p "$FUNC/lun.0" || return 1
+    echo 0 >"$FUNC/lun.0/cdrom"
+    echo 1 >"$FUNC/lun.0/removable"
+    echo 0 >"$FUNC/lun.0/ro"
+    echo 1 >"$FUNC/lun.0/nofua"
+    echo "$IMG" >"$FUNC/lun.0/file" || { say "cannot set backing file"; return 1; }
+    if [ ! -L "$LINK" ] && [ ! -e "$LINK" ]; then
+        # configfs needs a target that resolves from the link's directory;
+        # the absolute path is the reliable form on Android.
+        ln -s /config/usb_gadget/g1/functions/mass_storage.share "$LINK" || return 1
+    fi
+    echo "$UDC" >"$G/UDC" || return 1
+    sleep 1
+    [ -n "$(cat "$G/UDC" 2>/dev/null)" ] || return 1
+    [ "$(cat "$FUNC/lun.0/file" 2>/dev/null)" = "$IMG" ] || return 1
+}
 gadget_add() {
     rm -f "$PENDING"
     echo pending >"$PENDING"
@@ -111,21 +166,25 @@ gadget_add() {
         </dev/null >/dev/null 2>&1 &
     save_usb_config
     setprop sys.usb.config none
-    i=0
-    while [ -n "$(cat "$G/UDC" 2>/dev/null)" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i+1)); done
-    mkdir -p "$FUNC" || return 1
-    echo 0 >"$FUNC/lun.0/cdrom"
-    echo 1 >"$FUNC/lun.0/removable"
-    echo 0 >"$FUNC/lun.0/ro"
-    echo 1 >"$FUNC/lun.0/nofua"
-    echo "$IMG" >"$FUNC/lun.0/file" || { say "cannot set backing file"; return 1; }
-    cd "$G" || return 1
-    [ -e "$LINK" ] || ln -s functions/mass_storage.share configs/b.1/f6 || return 1
-    echo "$UDC" >"$G/UDC" || return 1
-    sleep 1
-    [ -n "$(cat "$G/UDC" 2>/dev/null)" ] || { say "UDC bind failed"; return 1; }
-    rm -f "$PENDING"
-    say "exported as USB drive (FAT32, label PHONELAB); MTP+adb will return on import"
+    # Android may delete custom functions while rebuilding the gadget after the
+    # property change, so unbind, let it settle, then create and bind.
+    n=0
+    while [ $n -lt 4 ]; do
+        n=$((n+1))
+        gadget_unbind || { say "cannot unbind UDC (try $n)"; sleep 1; continue; }
+        sleep 1
+        if gadget_bind_once; then
+            rm -f "$PENDING"
+            say "exported as USB drive (FAT32, label PHONELAB); MTP+adb will return on import"
+            return 0
+        fi
+        say "bind attempt $n failed, retrying"
+        rm -f "$LINK"
+        echo "" >"$G/UDC" 2>/dev/null
+        sleep 1
+    done
+    say "UDC bind failed"
+    return 1
 }
 do_export() {
     src=${1:-}
@@ -164,16 +223,40 @@ do_import() {
     fi
     do_local
 }
+do_reset() {
+    # Recover USB without unplugging: take the drive back, restore adb/MTP,
+    # mount the image locally, and reset the Android gadget if it did not bind.
+    do_import
+    if ! usb_bound; then
+        log "reset: Android gadget did not bind, resetting"
+        svc usb resetUsbGadget >/dev/null 2>&1 || true
+        sleep 1
+        setprop sys.usb.config mtp,adb
+        setprop sys.usb.ffs.ready 1 2>/dev/null
+        setprop ctl.start adbd 2>/dev/null
+        sleep 2
+    fi
+    do_status
+    if usb_bound; then
+        say "USB connection restored ($(getprop sys.usb.config))"
+    else
+        say "USB connection failed; replug the cable"
+    fi
+}
 do_status() {
     if mounted; then echo "local" >"$STATE"
-    elif [ -e "$LINK" ]; then echo exported >"$STATE"
+    elif [ -e "$LINK" ] || [ -L "$LINK" ]; then echo exported >"$STATE"
     else echo none >"$STATE"; fi
-    say "image:  $(ls -lh "$IMG" 2>/dev/null | awk '{print $5" "$6" "$7" "$8}' || echo missing)"
-    say "state:  $(cat "$STATE" 2>/dev/null || echo unknown)"
-    say "local:  $(mounted && echo "mounted at $MNT" || echo unmounted)"
-    say "usb:    $([ -e "$LINK" ] && echo "exported" || echo "not exported")"
-    say "udc:    $(cat "$G/UDC" 2>/dev/null || echo none)"
-    if mounted; then say "files:  $(ls -A "$MNT" 2>/dev/null | wc -l) entries"; fi
+    if [ -f "$IMG" ]; then
+        # Android sh arithmetic is 32-bit; 4 GB overflows, so use awk (double).
+        size_mb=$(stat -c %s "$IMG" 2>/dev/null | awk '{ printf "%.0f", $1 / 1048576 }')
+        say "size:  ${size_mb:-0} MB"
+    fi
+    say "state: $(cat "$STATE" 2>/dev/null || echo none)"
+    if mounted; then
+        n=$(find "$MNT" -mindepth 1 -maxdepth 1 ! -name '.*' 2>/dev/null | wc -l | tr -d ' ')
+        say "files: $n"
+    fi
 }
 case "$1" in
     init)   do_init "$2" ;;
@@ -182,7 +265,8 @@ case "$1" in
     sync)   do_sync "$2" ;;
     export) do_export "$2" ;;
     import) do_import ;;
+    reset)  do_reset ;;
     restore-usb) restore_usb ;;
     status|"") do_status ;;
-    *) say "usage: usb-share.sh init|local|off|sync|export|import|status"; exit 2 ;;
+    *) say "usage: usb-share.sh init|local|off|sync|export|import|reset|status"; exit 2 ;;
 esac

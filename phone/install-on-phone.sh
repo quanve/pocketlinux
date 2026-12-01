@@ -28,6 +28,9 @@ chmod 755 "$CH/usr/sbin/policy-rc.d"
 echo 'nameserver 8.8.8.8' > "$CH/etc/resolv.conf"
 echo 'nameserver 1.1.1.1' >> "$CH/etc/resolv.conf"
 printf '127.0.0.1 localhost\n127.0.1.1 debian\n' > "$CH/etc/hosts"
+# Android firewalls (e.g. FAWall+) deny network access to the _apt user.
+mkdir -p "$CH/etc/apt/apt.conf.d"
+printf 'APT::Sandbox::User "root";\n' > "$CH/etc/apt/apt.conf.d/99-phone-lab-sandbox"
 if [ -f "$PL/debian-helpers.tar" ]; then
     log "installing Debian CLI helpers"
     tar -xf "$PL/debian-helpers.tar" -C "$CH"
@@ -38,13 +41,14 @@ if [ -f "$PL/debian-helpers.tar" ]; then
 fi
 if [ ! -f "$CH/.second-stage-done" ]; then
     log "debootstrap second stage"
-    env PATH=/usr/sbin:/usr/bin:/sbin:/bin chroot "$CH" /debootstrap/debootstrap --second-stage || exit 1
+    env PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/tmp HOME=/root \
+        chroot "$CH" /debootstrap/debootstrap --second-stage || exit 1
     touch "$CH/.second-stage-done"
 fi
 log "apt update/install"
-env PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive \
+env PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/tmp HOME=/root DEBIAN_FRONTEND=noninteractive \
     chroot "$CH" /usr/bin/apt-get -y -o Acquire::ForceIPv4=true update || exit 1
-env PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive \
+env PATH=/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/tmp HOME=/root DEBIAN_FRONTEND=noninteractive \
     chroot "$CH" /usr/bin/apt-get -y -o Acquire::ForceIPv4=true \
     install curl ca-certificates git ripgrep unzip less nano tmux htop procps \
     iproute2 iw nmap tcpdump net-tools dnsutils netcat-openbsd socat rsync \
@@ -75,7 +79,8 @@ if [ -f "$PL/plugins.tar" ]; then
         fi
         if [ -f "$d/install.sh" ]; then
             log "plugin $name: install"
-            chroot "$CH" /bin/sh "/usr/local/lib/phone-lab/plugins/$name/install.sh" || \
+            env TMPDIR=/tmp HOME=/root \
+                chroot "$CH" /bin/sh "/usr/local/lib/phone-lab/plugins/$name/install.sh" || \
                 log "plugin $name: install failed"
         fi
     done

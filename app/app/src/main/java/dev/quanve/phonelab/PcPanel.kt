@@ -171,10 +171,10 @@ fun PcPanel(
     }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { PcBridge.start() }
+        loadStatus()
         while (true) {
+            delay(3_000)
             loadStatus()
-            delay(2_000)
         }
     }
 
@@ -190,14 +190,13 @@ fun PcPanel(
             Text(
                 when {
                     st == null -> "checking…"
-                    !st.running -> "bridge is not running" +
-                        if (st.error.isNotBlank()) " · ${st.error}" else ""
-                    else -> "bridge running · ${st.ip}:${st.pcPort}"
+                    !st.running -> "off · press START to let the PC connect"
+                    else -> "running · ${st.ip}:${st.pcPort}"
                 },
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 color = if (st?.running == true) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 if (st?.pc?.connected == true) {
@@ -220,8 +219,8 @@ fun PcPanel(
             }
             Text(hidLine, fontSize = 11.sp)
             InfoText(
-                "The bridge listens on the phone at port ${st?.pcPort ?: 4444}. " +
-                    "The PC connects to the phone over the shared network (Wi-Fi/Ethernet)."
+                "Nothing starts by itself. Press START only when you want PC commands " +
+                    "or HID typing; STOP frees the memory again."
             )
         }
 

@@ -54,7 +54,7 @@ pl - phone-lab control
   pl hid "text" [delay]
   pl pcmount user@host [port] [path]
   pl pcumount
-  pl share status|local|sync [dir]|export [dir]|import|off
+  pl share status|local|sync [dir]|export [dir]|import|reset|off
   pl plugins
   pl <plugin> [args]
 EOS

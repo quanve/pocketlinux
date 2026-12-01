@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+mkdir -p logs
 serial=$(pc/check-device.sh)
 say() { printf '\n== %s\n' "$*"; }
 PL_STORAGE=${PL_STORAGE:-/storage/phone-lab}

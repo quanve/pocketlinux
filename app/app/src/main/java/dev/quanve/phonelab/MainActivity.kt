@@ -51,7 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val REFRESH_THROTTLE_MS = 2_500L
+private const val REFRESH_THROTTLE_MS = 15_000L
 
 enum class Screen(val title: String, val glyph: String) {
     STATUS("Status", "S"),

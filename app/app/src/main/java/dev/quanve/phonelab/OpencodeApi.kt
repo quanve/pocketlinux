@@ -72,6 +72,35 @@ object OpencodeApi {
         val ref: String get() = "$providerID/$modelID"
     }
 
+    data class FormOption(
+        val value: String,
+        val label: String,
+        val description: String = ""
+    )
+
+    data class FormField(
+        val key: String,
+        val title: String,
+        val description: String,
+        val type: String,
+        val required: Boolean,
+        val options: List<FormOption>,
+        val defaultValue: Any? = null
+    )
+
+    data class FormInfo(
+        val id: String,
+        val title: String,
+        val fields: List<FormField>
+    )
+
+    data class PermissionReq(
+        val id: String,
+        val action: String,
+        val resources: List<String>,
+        val save: List<String>
+    )
+
 
 
     @Volatile private var cachedPassword: String? = null
@@ -281,6 +310,63 @@ object OpencodeApi {
         call("PATCH", "/api/session/$id", body, timeoutMs = 15_000)
     }
 
+    /**
+     * Durable per-session instruction. opencode injects it as a <context> block and
+     * re-announces it at every step boundary, so it also covers later chat messages.
+     */
+    fun setInstruction(id: String, key: String, value: String) {
+        val body = JSONObject().put("value", value)
+        call(
+            "PUT",
+            "/api/experimental/session/$id/instructions/entries/$key",
+            body,
+            timeoutMs = 15_000
+        )
+    }
+
+    fun deleteInstruction(id: String, key: String) {
+        call(
+            "DELETE",
+            "/api/experimental/session/$id/instructions/entries/$key",
+            timeoutMs = 15_000
+        )
+    }
+
+    fun instruction(id: String, key: String): String? {
+        val o = call(
+            "GET",
+            "/api/experimental/session/$id/instructions/entries",
+            timeoutMs = 10_000
+        ) ?: return null
+        val arr = o.optJSONArray("data") ?: return null
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            if (e.optString("key") == key) {
+                val v = e.opt("value") ?: continue
+                if (v == JSONObject.NULL) continue
+                return v.toString()
+            }
+        }
+        return null
+    }
+
+    fun instructionKeys(id: String): Set<String> {
+        val o = call(
+            "GET",
+            "/api/experimental/session/$id/instructions/entries",
+            timeoutMs = 10_000
+        ) ?: return emptySet()
+        val arr = o.optJSONArray("data") ?: return emptySet()
+        val keys = linkedSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            val k = e.optString("key")
+            if (k.isNotBlank()) keys += k
+        }
+        return keys
+    }
+
+
 
 
     fun messages(id: String): List<Message> {
@@ -415,6 +501,97 @@ object OpencodeApi {
 
     fun interrupt(id: String) {
         call("POST", "/api/session/$id/interrupt", timeoutMs = 15_000)
+    }
+
+    fun forms(id: String): List<FormInfo> {
+        val o = call("GET", "/api/session/$id/form", timeoutMs = 15_000) ?: return emptyList()
+        val arr = o.optJSONArray("data") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val f = arr.optJSONObject(i) ?: return@mapNotNull null
+            FormInfo(
+                id = f.str("id"),
+                title = f.str("title"),
+                fields = parseFormFields(f.optJSONArray("fields"))
+            )
+        }
+    }
+
+    private fun parseFormFields(arr: JSONArray?): List<FormField> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<FormField>(arr.length())
+        for (i in 0 until arr.length()) {
+            val f = arr.optJSONObject(i) ?: continue
+            val opts = ArrayList<FormOption>()
+            f.optJSONArray("options")?.let { oa ->
+                for (j in 0 until oa.length()) {
+                    val o = oa.optJSONObject(j) ?: continue
+                    opts.add(
+                        FormOption(
+                            value = o.str("value"),
+                            label = o.str("label").ifBlank { o.str("value") },
+                            description = o.str("description")
+                        )
+                    )
+                }
+            }
+            val def = f.opt("default")?.takeIf { it != JSONObject.NULL }
+            out.add(
+                FormField(
+                    key = f.str("key"),
+                    title = f.str("title").ifBlank { f.str("key") },
+                    description = f.str("description"),
+                    type = f.str("type").ifBlank { "string" },
+                    required = f.optBoolean("required", false),
+                    options = opts,
+                    defaultValue = def
+                )
+            )
+        }
+        return out
+    }
+
+    fun replyForm(id: String, formId: String, answer: Map<String, Any?>) {
+        val obj = JSONObject()
+        answer.forEach { (k, v) ->
+            when (v) {
+                null -> {}
+                is Collection<*> -> obj.put(k, JSONArray(v.toList()))
+                else -> obj.put(k, v)
+            }
+        }
+        call(
+            "POST",
+            "/api/session/$id/form/$formId/reply",
+            JSONObject().put("answer", obj),
+            timeoutMs = 30_000
+        )
+    }
+
+    fun permissions(id: String): List<PermissionReq> {
+        val o = call("GET", "/api/session/$id/permission", timeoutMs = 15_000) ?: return emptyList()
+        val arr = o.optJSONArray("data") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val p = arr.optJSONObject(i) ?: return@mapNotNull null
+            fun strings(key: String): List<String> {
+                val a = p.optJSONArray(key) ?: return emptyList()
+                return (0 until a.length()).map { a.optString(it) }
+            }
+            PermissionReq(
+                id = p.str("id"),
+                action = p.str("action"),
+                resources = strings("resources"),
+                save = strings("save")
+            )
+        }
+    }
+
+    fun replyPermission(id: String, requestId: String, decision: String) {
+        call(
+            "POST",
+            "/api/session/$id/permission/$requestId/reply",
+            JSONObject().put("decision", decision),
+            timeoutMs = 15_000
+        )
     }
 
 

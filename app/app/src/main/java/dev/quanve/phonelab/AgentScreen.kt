@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +50,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,9 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -74,9 +76,12 @@ fun AgentScreen(
     var serverLine by remember { mutableStateOf("checking server…") }
     var serverBusy by remember { mutableStateOf(false) }
     var sessions by remember { mutableStateOf<List<OpencodeApi.Session>>(emptyList()) }
+    var sessionsError by remember { mutableStateOf("") }
     var selectedId by remember { mutableStateOf(prefs.getString("a_session", null)) }
     var selected by remember { mutableStateOf<OpencodeApi.Session?>(null) }
     var messages by remember { mutableStateOf<List<OpencodeApi.Message>>(emptyList()) }
+    var forms by remember { mutableStateOf<List<OpencodeApi.FormInfo>>(emptyList()) }
+    var permissions by remember { mutableStateOf<List<OpencodeApi.PermissionReq>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
@@ -88,69 +93,105 @@ fun AgentScreen(
     var renameTarget by remember { mutableStateOf<OpencodeApi.Session?>(null) }
     var renameText by remember { mutableStateOf("") }
 
-
-    var scenario by remember {
-        mutableStateOf(
-            runCatching {
-                AgentScenario.valueOf(prefs.getString("a_scenario", "FREE") ?: "FREE")
-            }.getOrDefault(AgentScenario.FREE)
-        )
-    }
-    var workspace by remember { mutableStateOf(prefs.getString("a_workspace", "") ?: "") }
-    var workspaceAuto by remember { mutableStateOf(prefs.getBoolean("a_ws_auto", true)) }
     var task by remember { mutableStateOf(prefs.getString("a_task", "") ?: "") }
-    var problem by remember { mutableStateOf(prefs.getString("a_problem", "") ?: "") }
-    var access by remember { mutableStateOf(prefs.getString("a_access", "AUTO") ?: "AUTO") }
+    var workspace by remember {
+        mutableStateOf(prefs.getString("a_workspace", null) ?: AgentPresets.defaultWorkspace())
+    }
     var template by remember {
         mutableStateOf(
-            prefs.getString("a_tpl_${scenario.name}", null)
-                ?: AgentPresets.template(scenario)
+            prefs.getString("a_tpl_general", null)
+                ?.takeIf { it != AgentPresets.LEGACY_TEMPLATE }
+                ?: AgentPresets.TEMPLATE
         )
     }
     var model by remember {
         mutableStateOf(prefs.getString("a_model", OpencodeApi.DEFAULT_MODEL) ?: OpencodeApi.DEFAULT_MODEL)
     }
     var auto by remember { mutableStateOf(prefs.getBoolean("a_auto", true)) }
-    var builtPrompt by remember { mutableStateOf("") }
-
-    fun defaultWs() = AgentPresets.defaultWorkspace(scenario, status.pc)
+    var advanced by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var plugins by remember { mutableStateOf<List<AppPlugin>>(emptyList()) }
+    var pluginOn by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
 
     fun save() {
         prefs.edit()
-            .putString("a_scenario", scenario.name)
-            .putString("a_workspace", workspace)
-            .putBoolean("a_ws_auto", workspaceAuto)
             .putString("a_task", task)
-            .putString("a_problem", problem)
-            .putString("a_access", access)
+            .putString("a_workspace", workspace)
+            .putString("a_tpl_general", template)
             .putString("a_model", model)
             .putBoolean("a_auto", auto)
-            .putString("a_tpl_${scenario.name}", template)
             .apply()
     }
 
-    fun buildPromptNow(): String = AgentPresets.render(
-        template,
-        AgentPresets.values(
-            workspace = workspace.ifBlank { defaultWs() },
-            task = task,
-            problem = problem,
-            access = access
+    fun defaultWs(): String = workspace.trim().ifBlank { AgentPresets.defaultWorkspace() }
+
+    fun pluginEnabled(p: AppPlugin): Boolean = pluginOn[p.id] == true
+
+    fun buildPromptNow(): String {
+        val rule = plugins.firstOrNull { pluginEnabled(it) && it.toggle?.decisionRule?.isNotBlank() == true }
+            ?.toggle?.decisionRule
+        return AgentPresets.render(
+            template,
+            AgentPresets.values(
+                workspace = defaultWs(),
+                task = task,
+                decisionRule = rule ?: AgentPresets.DEFAULT_DECISION_RULE
+            )
         )
-    )
+    }
+
+    fun setPlugin(p: AppPlugin, on: Boolean) {
+        pluginOn = pluginOn + (p.id to on)
+        prefs.edit().putBoolean("plugin_${p.id}_on", on).apply()
+        val t = p.toggle
+        val id = selectedId
+        if (t == null || id == null || !serverOk) {
+            onToast("${p.name}: ${if (on) "on" else "off"}")
+            return
+        }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (on) {
+                        OpencodeApi.setInstruction(id, p.instructionKey, t.instruction)
+                    } else {
+                        OpencodeApi.deleteInstruction(id, p.instructionKey)
+                    }
+                }
+                onToast("${p.name}: ${if (on) "on" else "off"}")
+            } catch (e: Exception) {
+                onToast("${p.name}: ${e.message}")
+            }
+        }
+    }
 
     fun select(id: String, s: OpencodeApi.Session? = null) {
         selectedId = id
         selected = s
         messages = emptyList()
+        forms = emptyList()
+        permissions = emptyList()
         chatError = ""
         prefs.edit().putString("a_session", id).apply()
     }
 
     suspend fun loadSessionsNow() {
         try {
-            sessions = withContext(Dispatchers.IO) { OpencodeApi.sessions() }
+            val list = withContext(Dispatchers.IO) { OpencodeApi.sessions() }
+            sessions = list
+            sessionsError = ""
+            // The remembered session may have been deleted from another device or
+            // from SESSIONS; do not keep a ghost selection in CHAT.
+            if (selectedId != null && list.none { it.id == selectedId }) {
+                selectedId = null
+                selected = null
+                messages = emptyList()
+                forms = emptyList()
+                permissions = emptyList()
+                prefs.edit().remove("a_session").apply()
+            }
         } catch (e: Exception) {
+            sessionsError = "sessions: ${e.message}"
             onToast("sessions: ${e.message}")
         }
     }
@@ -202,35 +243,57 @@ fun AgentScreen(
         scope.launch {
             serverBusy = true
             val st = withContext(Dispatchers.IO) { OpencodeApi.stopServer() }
-            serverOk = false
+            serverOk = !st.ok
             serverLine = st.text
+            if (st.ok) chatError = ""
             serverBusy = false
         }
     }
 
     fun createAndPrompt(title: String, promptText: String?, directory: String) {
         val dir = directory.trim()
-        if (dir.startsWith("/mnt/pc") && !status.pc) {
-            onToast("PC is not mounted: connect the PC channel or choose a local folder")
-            return
-        }
         scope.launch {
             loading = true
             try {
                 val s = withContext(Dispatchers.IO) {
+                    val st = OpencodeApi.ensureServer()
+                    if (!st.ok) throw OpencodeApi.ApiException(st.text)
                     OpencodeApi.ensureWorkspace(dir)
                     OpencodeApi.createSession(title, dir, model, auto)
                 }
+                serverOk = true
+                serverLine = "opencode · running"
                 sessions = withContext(Dispatchers.IO) { OpencodeApi.sessions() }
+                var prompt = promptText
+                val fallback = mutableListOf<String>()
+                val active = plugins.filter { pluginEnabled(it) && it.toggle != null }
+                if (active.isNotEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        active.forEach { p ->
+                            val t = p.toggle ?: return@forEach
+                            val ok = runCatching {
+                                OpencodeApi.setInstruction(s.id, p.instructionKey, t.instruction)
+                            }.isSuccess
+                            if (!ok) fallback += t.instruction
+                        }
+                    }
+                    // Fallback for servers without the instructions API: put the rules
+                    // into the first message so the agent still gets them.
+                    if (fallback.isNotEmpty() && !prompt.isNullOrBlank()) {
+                        prompt = fallback.joinToString("\n\n") + "\n\n" + prompt
+                    }
+                }
                 select(s.id, s)
-                if (!promptText.isNullOrBlank()) {
+                if (!prompt.isNullOrBlank()) {
                     sending = true
                     try {
-                        withContext(Dispatchers.IO) { OpencodeApi.prompt(s.id, promptText) }
+                        withContext(Dispatchers.IO) { OpencodeApi.prompt(s.id, prompt!!) }
                     } finally {
                         sending = false
                     }
                 }
+                task = ""
+                save()
                 tab = 0
                 onToast("session created")
             } catch (e: Exception) {
@@ -241,39 +304,29 @@ fun AgentScreen(
         }
     }
 
-    fun sendPrompt(text: String) {
-        val id = selectedId ?: run {
-            onToast("select or create a session first")
-            return
-        }
-        if (text.isBlank()) return
-        scope.launch {
-            sending = true
-            try {
-                withContext(Dispatchers.IO) { OpencodeApi.prompt(id, text) }
-                messages = withContext(Dispatchers.IO) { OpencodeApi.messages(id) }
-                chatError = ""
-            } catch (e: Exception) {
-                onToast("send: ${e.message}")
-                chatError = e.message ?: "send failed"
-            } finally {
-                sending = false
-            }
-        }
-    }
-
     fun sendInput() {
         val text = input.trim()
         if (text.isBlank()) return
-        if (selectedId == null) {
-            onToast("select or create a session first")
+        if (!serverOk) {
+            onToast("agent is off — press START")
             return
         }
-        val id = selectedId!!
+        val id = selectedId ?: run {
+            onToast("create a session first")
+            return
+        }
         scope.launch {
             sending = true
             try {
-                withContext(Dispatchers.IO) { OpencodeApi.prompt(id, text) }
+                withContext(Dispatchers.IO) {
+                    // Make the toggle effective even for a session created before it
+                    // was enabled. PUT is idempotent.
+                    plugins.filter { pluginEnabled(it) && it.toggle != null }.forEach { p ->
+                        val t = p.toggle ?: return@forEach
+                        runCatching { OpencodeApi.setInstruction(id, p.instructionKey, t.instruction) }
+                    }
+                    OpencodeApi.prompt(id, text)
+                }
                 input = ""
                 messages = withContext(Dispatchers.IO) { OpencodeApi.messages(id) }
                 chatError = ""
@@ -300,28 +353,38 @@ fun AgentScreen(
 
     fun deleteSession(s: OpencodeApi.Session) {
         scope.launch {
+            val previous = sessions
+            sessions = sessions.filterNot { it.id == s.id }
+            if (selectedId == s.id) {
+                selectedId = null
+                selected = null
+                messages = emptyList()
+                forms = emptyList()
+                permissions = emptyList()
+                prefs.edit().remove("a_session").apply()
+            }
             try {
                 withContext(Dispatchers.IO) { OpencodeApi.deleteSession(s.id) }
-                if (selectedId == s.id) {
-                    selectedId = null
-                    selected = null
-                    messages = emptyList()
-                    prefs.edit().remove("a_session").apply()
-                }
-                sessions = withContext(Dispatchers.IO) { OpencodeApi.sessions() }
-                onToast("session deleted")
             } catch (e: Exception) {
+                sessions = previous
+                sessionsError = "delete: ${e.message}"
                 onToast("delete: ${e.message}")
+                return@launch
             }
+            try {
+                sessions = withContext(Dispatchers.IO) { OpencodeApi.sessions() }
+                sessionsError = ""
+            } catch (_: Exception) {
+                // optimistic removal is enough; the next REFRESH will retry
+            }
+            onToast("session deleted")
         }
     }
 
     fun loadModels() {
         scope.launch {
             try {
-                models = withContext(Dispatchers.IO) {
-                    OpencodeApi.models(workspace.ifBlank { defaultWs() })
-                }
+                models = withContext(Dispatchers.IO) { OpencodeApi.models(defaultWs()) }
                 showModels = true
                 if (models.isEmpty()) onToast("no models received")
             } catch (e: Exception) {
@@ -353,39 +416,77 @@ fun AgentScreen(
         }
     }
 
-    LaunchedEffect(Unit) { ensureServer(true) }
+    fun replyForm(formId: String, answer: Map<String, Any?>) {
+        val id = selectedId ?: return
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { OpencodeApi.replyForm(id, formId, answer) }
+                forms = withContext(Dispatchers.IO) { OpencodeApi.forms(id) }
+            } catch (e: Exception) {
+                onToast("answer: ${e.message}")
+            }
+        }
+    }
 
+    fun replyPermission(requestId: String, decision: String) {
+        val id = selectedId ?: return
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { OpencodeApi.replyPermission(id, requestId, decision) }
+                permissions = withContext(Dispatchers.IO) { OpencodeApi.permissions(id) }
+            } catch (e: Exception) {
+                onToast("permission: ${e.message}")
+            }
+        }
+    }
 
+    LaunchedEffect(status.agent) {
+        when (status.agent) {
+            "running" -> {
+                serverOk = true
+                serverLine = "opencode · running"
+                loadSessionsNow()
+            }
+            "stopped" -> {
+                serverOk = false
+                serverLine = "agent is off"
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { runCatching { PcBridge.start() } }
+        val loaded = withContext(Dispatchers.IO) { AppPlugins.load(context) }
+        plugins = loaded
+        pluginOn = loaded.mapNotNull { p ->
+            p.toggle?.let { t ->
+                p.id to prefs.getBoolean("plugin_${p.id}_on", t.default)
+            }
+        }.toMap()
     }
 
-    LaunchedEffect(scenario) {
-        template = prefs.getString("a_tpl_${scenario.name}", null)
-            ?: AgentPresets.template(scenario)
-    }
-
-    LaunchedEffect(scenario, status.pc) {
-        if (workspaceAuto) workspace = defaultWs()
-    }
-
-
-    LaunchedEffect(selectedId) {
+    LaunchedEffect(selectedId, serverOk) {
         val id = selectedId ?: return@LaunchedEffect
+        if (!serverOk) return@LaunchedEffect
         while (true) {
             try {
-                val pair = withContext(Dispatchers.IO) {
-                    OpencodeApi.messages(id) to
-                        runCatching { OpencodeApi.session(id) }.getOrNull()
+                val data = withContext(Dispatchers.IO) {
+                    Quad(
+                        OpencodeApi.messages(id),
+                        runCatching { OpencodeApi.session(id) }.getOrNull(),
+                        runCatching { OpencodeApi.forms(id) }.getOrDefault(emptyList()),
+                        runCatching { OpencodeApi.permissions(id) }.getOrDefault(emptyList())
+                    )
                 }
-                messages = pair.first
-                pair.second?.let { selected = it }
+                messages = data.messages
+                data.session?.let { selected = it }
+                forms = data.forms
+                permissions = data.permissions
                 chatError = ""
             } catch (e: Exception) {
                 chatError = e.message ?: "error"
             }
-            val working = sending || selected?.busy == true
+            val working = sending || selected?.busy == true ||
+                forms.isNotEmpty() || permissions.isNotEmpty()
             delay(if (working) 1_500 else 5_000)
         }
     }
@@ -398,7 +499,7 @@ fun AgentScreen(
 
     Column(Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = tab) {
-            listOf("CHAT", "TASK", "SESSIONS", "SHARE", "PC").forEachIndexed { i, label ->
+            listOf("CHAT", "NEW", "SESSIONS", "SHARE", "PC").forEachIndexed { i, label ->
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -416,28 +517,39 @@ fun AgentScreen(
             }
         }
 
-        when (tab) {
+        if (tab <= 2) {
+            AgentBar(
+                on = serverOk,
+                busy = serverBusy,
+                plugins = plugins,
+                pluginOn = pluginOn,
+                onToggle = { if (serverOk) stopServer() else startServer() },
+                onPlugin = { p, on -> setPlugin(p, on) }
+            )
+        }
 
+        when (tab) {
             0 -> {
                 if (selectedId == null) {
                     Column(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
+                        Modifier.fillMaxSize().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SectionCard("Chat") {
-                            Text("No session selected.")
-                            InfoText("Select a session in SESSIONS or create one in TASK.")
+                            Text(if (serverOk) "No session selected." else "Agent is off.")
+                            InfoText(
+                                if (serverOk) "Create a session in NEW, or pick an existing one in SESSIONS."
+                                else "Press START in the status bar above."
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PrimaryButton("SESSIONS", { tab = 2 }, Modifier.weight(1f))
-                                SecondaryButton("TASK", { tab = 1 }, Modifier.weight(1f))
+                                PrimaryButton("NEW SESSION", { tab = 1 }, Modifier.weight(1f))
+                                SecondaryButton("SESSIONS", { tab = 2 }, Modifier.weight(1f))
                             }
                         }
                         if (chatError.isNotBlank()) {
                             SectionCard("Server") {
                                 Text(chatError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                                SecondaryButton("CHECK SERVER", { ensureServer(true) }, Modifier.fillMaxWidth())
+                                SecondaryButton("START SERVER", { ensureServer(true) }, Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -451,8 +563,10 @@ fun AgentScreen(
                                 else if (scrolling && canForward) follow = false
                             }
                     }
-                    LaunchedEffect(messages) {
-                        if (follow && messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+                    LaunchedEffect(messages.size, forms.size, permissions.size) {
+                        if (follow && (messages.isNotEmpty() || forms.isNotEmpty())) {
+                            listState.animateScrollToItem(messages.size + forms.size + permissions.size)
+                        }
                     }
                     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                         SessionHeader(
@@ -481,10 +595,16 @@ fun AgentScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(vertical = 8.dp)
                         ) {
-                            if (messages.isEmpty()) {
-                                item { InfoText("No messages yet. Write the first one.") }
+                            if (messages.isEmpty() && forms.isEmpty() && permissions.isEmpty()) {
+                                item { InfoText("Write the first message below.") }
                             }
                             items(messages, key = { it.id }) { m -> MessageCard(m) }
+                            items(permissions, key = { "p_" + it.id }) { p ->
+                                PermissionCard(p) { decision -> replyPermission(p.id, decision) }
+                            }
+                            items(forms, key = { "f_" + it.id }) { f ->
+                                FormCard(f) { answer -> replyForm(f.id, answer) }
+                            }
                             item { Spacer(Modifier.height(4.dp)) }
                         }
                         if (chatError.isNotBlank()) {
@@ -524,239 +644,155 @@ fun AgentScreen(
                 }
             }
 
-
             1 -> {
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        SectionCard("Scenario") {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                AgentScenario.entries.forEach { sc ->
-                                    FilterChip(
-                                        selected = scenario == sc,
-                                        onClick = {
-                                            save()
-                                            scenario = sc
-                                            if (workspaceAuto) workspace =
-                                                AgentPresets.defaultWorkspace(sc, status.pc)
-                                        },
-                                        label = { Text(sc.label) }
-                                    )
-                                }
-                            }
-                            Text(
-                                if (status.pc) "PC mounted: /mnt/pc" else "PC not mounted; only the local workspace is available",
-                                color = if (status.pc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp
-                            )
-                            when (scenario) {
-                                AgentScenario.HOME_LINUX, AgentScenario.HOME_WINDOWS -> {
-                                    OutlinedTextField(
-                                        problem, { problem = it },
-                                        label = { Text("what should be done on the PC") }, minLines = 3,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    Text("Access", style = MaterialTheme.typography.labelMedium)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(selected = access == "AUTO", onClick = { access = "AUTO" }, label = { Text("AUTO") })
-                                        FilterChip(selected = access == "HID", onClick = { access = "HID" }, label = { Text("HID") })
-                                        FilterChip(selected = access == "SSH", onClick = { access = "SSH" }, label = { Text("SSH") })
-                                    }
-                                    InfoText(
-                                        "HID types on the PC; SSH exposes PC files through /mnt/pc. " +
-                                            "Available now: HID (USB HID tab) and the PC channel (PC tab)."
-                                    )
-                                }
-                                AgentScenario.FREE -> {
-                                    OutlinedTextField(
-                                        task, { task = it },
-                                        label = { Text("task") }, minLines = 4,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
+                        SectionCard("New session") {
                             OutlinedTextField(
-                                workspace, {
-                                    workspace = it
-                                    workspaceAuto = false
-                                },
-                                label = { Text("workspace (absolute path)") }, singleLine = true,
+                                task, { task = it },
+                                label = { Text("What should the agent do?") },
+                                minLines = 5,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            SecondaryButton("AUTO PATH", {
-                                workspaceAuto = true
-                                workspace = defaultWs()
-                                onToast(workspace)
+                            InfoText("The agent keeps its files in ${defaultWs()}.")
+                            plugins.forEach { p ->
+                                p.action?.let { a ->
+                                    SecondaryButton(a.label, {
+                                        task = a.task
+                                        if (a.enableToggle && p.toggle != null) setPlugin(p, true)
+                                    }, Modifier.fillMaxWidth())
+                                }
+                            }
+                            plugins.forEach { p ->
+                                if (pluginEnabled(p)) {
+                                    p.toggle?.hint?.takeIf { it.isNotBlank() }?.let { InfoText(it) }
+                                }
+                            }
+                            PrimaryButton("START SESSION", {
+                                save()
+                                createAndPrompt(
+                                    AgentPresets.title(task),
+                                    buildPromptNow(),
+                                    defaultWs()
+                                )
                             }, Modifier.fillMaxWidth())
                         }
                     }
                     item {
-                        SectionCard("Prompt template") {
-                            OutlinedTextField(
-                                template, {
-                                    template = it
-                                    prefs.edit().putString("a_tpl_${scenario.name}", it).apply()
-                                },
-                                minLines = 8,
-                                textStyle = androidx.compose.ui.text.TextStyle(
-                                    fontFamily = FontFamily.Monospace, fontSize = 11.sp
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            InfoText(
-                                "Placeholders: {{workspace}} {{task}} {{problem}} {{access}} {{date}}"
-                            )
-                        }
+                        TextButton(
+                            onClick = { advanced = !advanced },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (advanced) "Hide advanced settings" else "Advanced settings") }
                     }
-                    item {
-                        SectionCard("Model and launch") {
-                            Box {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        model, { model = it },
-                                        label = { Text("provider/model") }, singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    SecondaryButton("MODELS", { loadModels() })
-                                }
-                                DropdownMenu(
-                                    expanded = showModels,
-                                    onDismissRequest = { showModels = false }
-                                ) {
-                                    models.filter { it.enabled }.forEach { m ->
-                                        DropdownMenuItem(
-                                            text = { Text("${m.ref} · ${m.name}", fontSize = 12.sp) },
-                                            onClick = {
-                                                model = m.ref
-                                                showModels = false
-                                            }
+                    if (advanced) {
+                        item {
+                            SectionCard("Workspace") {
+                                InfoText("Folder where the agent works. Change only if you need to.")
+                                OutlinedTextField(
+                                    workspace, { workspace = it; save() },
+                                    label = { Text("folder") },
+                                    singleLine = true,
+                                    textStyle = androidx.compose.ui.text.TextStyle(
+                                        fontFamily = FontFamily.Monospace, fontSize = 12.sp
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        item {
+                            SectionCard("Prompt template") {
+                                OutlinedTextField(
+                                    template, {
+                                        template = it
+                                        prefs.edit().putString("a_tpl_general", it).apply()
+                                    },
+                                    minLines = 8,
+                                    textStyle = androidx.compose.ui.text.TextStyle(
+                                        fontFamily = FontFamily.Monospace, fontSize = 11.sp
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                InfoText("Placeholders: {{workspace}} {{task}} {{date}}")
+                            }
+                        }
+                        item {
+                            SectionCard("Model") {
+                                Box {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            model, { model = it; save() },
+                                            label = { Text("provider/model") }, singleLine = true,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        SecondaryButton("MODELS", { loadModels() })
+                                    }
+                                    DropdownMenu(
+                                        expanded = showModels,
+                                        onDismissRequest = { showModels = false }
+                                    ) {
+                                        models.filter { it.enabled }.forEach { m ->
+                                            DropdownMenuItem(
+                                                text = { Text("${m.ref} · ${m.name}", fontSize = 12.sp) },
+                                                onClick = {
+                                                    model = m.ref
+                                                    save()
+                                                    showModels = false
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
                                 FilterChip(
                                     selected = auto,
-                                    onClick = { auto = !auto },
-                                    label = { Text("AUTO") }
+                                    onClick = { auto = !auto; save() },
+                                    label = { Text("AUTO · allow tools without confirmation") }
                                 )
-                                InfoText("AUTO = allow tools without confirmation")
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SecondaryButton("BUILD", {
-                                    save()
-                                    builtPrompt = buildPromptNow()
-                                    onToast("prompt built")
-                                }, Modifier.weight(1f))
-                                SecondaryButton("SAVE", {
-                                    save()
-                                    onToast("settings saved")
-                                }, Modifier.weight(1f))
-                            }
-                            OutlinedTextField(
-                                builtPrompt, { builtPrompt = it },
-                                label = { Text("final prompt (editable)") },
-                                minLines = 5,
-                                textStyle = androidx.compose.ui.text.TextStyle(
-                                    fontFamily = FontFamily.Monospace, fontSize = 11.sp
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            PrimaryButton("NEW SESSION + RUN", {
-                                save()
-                                val dir = workspace.ifBlank { defaultWs() }
-                                workspace = dir
-                                val p = builtPrompt.ifBlank { buildPromptNow() }
-                                builtPrompt = p
-                                createAndPrompt(
-                                    AgentPresets.title(scenario, problem, task),
-                                    p,
-                                    dir
-                                )
-                            }, Modifier.fillMaxWidth())
-                            if (selectedId != null) {
-                                SecondaryButton("ADD TO CURRENT SESSION", {
-                                    save()
-                                    val p = builtPrompt.ifBlank { buildPromptNow() }
-                                    builtPrompt = p
-                                    sendPrompt(p)
-                                    tab = 0
-                                }, Modifier.fillMaxWidth())
+                        }
+                        item {
+                            SectionCard("Server") {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier
+                                            .size(10.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (serverOk) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.error
+                                            )
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        serverLine,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PrimaryButton("START", { startServer() }, Modifier.weight(1f))
+                                    SecondaryButton("STOP", { stopServer() }, Modifier.weight(1f))
+                                    SecondaryButton("REFRESH", { ensureServer(false) }, Modifier.weight(1f))
+                                }
+                                InfoText("Runs on 127.0.0.1:4096. Password: ${OpencodeApi.PW_FILE}")
                             }
                         }
                     }
                 }
             }
 
-
             2 -> {
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item {
-                        SectionCard("Server opencode") {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(10.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(
-                                            if (serverOk) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.error
-                                        )
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    serverLine,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (serverBusy) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("starting…", fontSize = 12.sp)
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PrimaryButton("START", { startServer() }, Modifier.weight(1f))
-                                SecondaryButton("STOP", { stopServer() }, Modifier.weight(1f))
-                                SecondaryButton("REFR", { ensureServer(false) }, Modifier.weight(1f))
-                            }
-                            InfoText("127.0.0.1:4096 · basic auth · password in ${OpencodeApi.PW_FILE}")
-                        }
-                    }
-                    item {
-                        SectionCard("New session") {
-                            val dir = workspace.ifBlank { defaultWs() }
-                            Text(dir, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PrimaryButton("NEW SESSION", {
-                                    save()
-                                    createAndPrompt("New session", null, dir)
-                                }, Modifier.weight(1f))
-                                SecondaryButton("TASK", { tab = 1 }, Modifier.weight(1f))
-                            }
-                            InfoText("An empty session in the current workspace. Send the task from CHAT.")
-                        }
-                    }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -768,14 +804,24 @@ fun AgentScreen(
                             Spacer(Modifier.weight(1f))
                             TextButton(onClick = { reloadSessions() }) { Text("REFRESH") }
                         }
-                        if (loading) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (sessionsError.isNotBlank()) {
+                            Text(
+                                sessionsError,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 11.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    if (sessions.isEmpty() && !loading) {
-                        item {
-                            InfoText("No sessions. Create one or start the server.")
-                        }
+                    item {
+                        PrimaryButton("NEW SESSION", { tab = 1 }, Modifier.fillMaxWidth())
+                    }
+                    if (sessions.isEmpty() && !loading && serverOk) {
+                        item { InfoText("No sessions yet.") }
+                    } else if (!serverOk && sessions.isEmpty()) {
+                        item { InfoText("Agent is off. Press START in the bar above.") }
                     }
                     items(orderedSessions, key = { it.id }) { s ->
                         SessionRow(
@@ -793,13 +839,11 @@ fun AgentScreen(
                 }
             }
 
-
             3 -> SharePanel(
                 prefs = prefs,
-                workspace = workspace.ifBlank { defaultWs() },
+                workspace = defaultWs(),
                 onToast = onToast
             )
-
 
             else -> PcPanel(prefs = prefs, onToast = onToast)
         }
@@ -809,17 +853,12 @@ fun AgentScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Delete session?") },
-            text = {
-                Text(
-                    "${s.title}\n\n${s.id}\n\n" +
-                        "Files in the workspace will remain. This cannot be undone."
-                )
-            },
+            text = { Text(s.title) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteSession(s)
                     confirmDelete = null
-                }) { Text("DELETE", color = MaterialTheme.colorScheme.error) }
+                }) { Text("DELETE") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = null }) { Text("CANCEL") }
@@ -854,6 +893,88 @@ fun AgentScreen(
     }
 }
 
+private data class Quad<A, B, C, D>(val messages: A, val session: B, val forms: C, val permissions: D)
+
+private fun friendlyError(text: String): String {
+    if (text.contains("Free usage limit", ignoreCase = true) ||
+        text.contains("FreeUsageLimit", ignoreCase = true)
+    ) {
+        return text.trim() +
+            "\n\nFree models are limited per public IP. Turn off the VPN (Mullvad) and use " +
+            "mobile data, connect your own provider, or subscribe to OpenCode Go."
+    }
+    return text.trim()
+}
+
+
+@Composable
+private fun AgentBar(
+    on: Boolean,
+    busy: Boolean,
+    plugins: List<AppPlugin>,
+    pluginOn: Map<String, Boolean>,
+    onToggle: () -> Unit,
+    onPlugin: (AppPlugin, Boolean) -> Unit
+) {
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (on) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when {
+                    busy -> "working…"
+                    on -> "Agent on"
+                    else -> "Agent off"
+                },
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            plugins.filter { it.toggle != null }.forEach { p ->
+                val t = p.toggle ?: return@forEach
+                val onPluginNow = pluginOn[p.id] == true
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (onPluginNow) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .padding(end = 4.dp)
+                        .clickable(enabled = !busy) { onPlugin(p, !onPluginNow) }
+                ) {
+                    Text(
+                        if (onPluginNow) t.label else t.offLabel,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (onPluginNow) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            TextButton(onClick = onToggle, enabled = !busy) {
+                Text(
+                    if (on) "STOP" else "START",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SessionHeader(
     s: OpencodeApi.Session?,
@@ -865,12 +986,13 @@ private fun SessionHeader(
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var open by remember(id) { mutableStateOf(false) }
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
@@ -891,30 +1013,186 @@ private fun SessionHeader(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    if (busy) "busy" else "idle",
+                    if (busy) "working" else "idle",
                     fontSize = 10.sp,
                     color = if (busy) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                TextButton(onClick = { open = !open }) {
+                    Text(if (open) "×" else "⋯", fontSize = 16.sp)
+                }
             }
-            Text(
-                "${s?.directory ?: "?"} · ${s?.modelShort ?: "?"}",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onPin) { Text(if (pinned) "UNPIN" else "PIN", fontSize = 11.sp) }
-                TextButton(onClick = onRename) { Text("RENAME", fontSize = 11.sp) }
-                if (busy) TextButton(onClick = onInterrupt) { Text("STOP", fontSize = 11.sp) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDelete) {
-                    Text("DEL", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+            if (open) {
+                Text(
+                    "${s?.directory ?: "?"} · ${s?.modelShort ?: "?"}",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                HorizontalDivider(Modifier.padding(vertical = 2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onPin) { Text(if (pinned) "UNPIN" else "PIN", fontSize = 11.sp) }
+                    TextButton(onClick = onRename) { Text("RENAME", fontSize = 11.sp) }
+                    if (busy) TextButton(onClick = onInterrupt) { Text("STOP", fontSize = 11.sp) }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDelete) {
+                        Text("DEL", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PermissionCard(p: OpencodeApi.PermissionReq, onReply: (String) -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("PERMISSION REQUEST", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(p.action.ifBlank { "request" }, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            if (p.resources.isNotEmpty()) {
+                Text(
+                    p.resources.joinToString("\n"),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 6,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PrimaryButton("ALLOW", { onReply("once") }, Modifier.weight(1f))
+                SecondaryButton("ALWAYS", { onReply("always") }, Modifier.weight(1f))
+                SecondaryButton("DENY", { onReply("reject") }, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FormCard(form: OpencodeApi.FormInfo, onSubmit: (Map<String, Any?>) -> Unit) {
+    var answers by remember(form.id) {
+        mutableStateOf<Map<String, Any?>>(
+            form.fields.associate { f -> f.key to defaultAnswer(f) }
+        )
+    }
+    var texts by remember(form.id) {
+        mutableStateOf<Map<String, String>>(
+            form.fields.associate { f ->
+                f.key to when (val d = f.defaultValue) {
+                    is String -> d
+                    is Number -> d.toString()
+                    else -> ""
+                }
+            }
+        )
+    }
+
+    fun set(key: String, value: Any?) {
+        answers = answers + (key to value)
+    }
+
+    fun submit() {
+        val out = HashMap<String, Any?>()
+        form.fields.forEach { f ->
+            val v = when (f.type) {
+                "number" -> texts[f.key]?.trim()?.toDoubleOrNull()
+                "integer" -> texts[f.key]?.trim()?.toIntOrNull()
+                "boolean" -> answers[f.key] as? Boolean
+                "multiselect" -> answers[f.key] as? List<*>
+                else -> if (f.options.isEmpty()) texts[f.key]?.trim() else answers[f.key]
+            }
+            if (v != null && v != "") out[f.key] = v
+        }
+        onSubmit(out)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("AGENT ASKS", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(form.title.ifBlank { "Choose an answer" }, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            form.fields.forEach { f ->
+                if (f.title.isNotBlank()) Text(f.title, fontSize = 12.sp)
+                if (f.description.isNotBlank()) InfoText(f.description)
+                when {
+                    f.type == "multiselect" -> {
+                        val selected = (answers[f.key] as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            f.options.forEach { o ->
+                                FilterChip(
+                                    selected = o.value in selected,
+                                    onClick = {
+                                        set(
+                                            f.key,
+                                            if (o.value in selected) selected - o.value
+                                            else selected + o.value
+                                        )
+                                    },
+                                    label = { Text(o.label, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                    f.options.isNotEmpty() -> {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            f.options.forEach { o ->
+                                FilterChip(
+                                    selected = answers[f.key] == o.value,
+                                    onClick = { set(f.key, o.value) },
+                                    label = { Text(o.label, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                    f.type == "boolean" -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = answers[f.key] == true,
+                                onClick = { set(f.key, true) },
+                                label = { Text("Yes") }
+                            )
+                            FilterChip(
+                                selected = answers[f.key] == false,
+                                onClick = { set(f.key, false) },
+                                label = { Text("No") }
+                            )
+                        }
+                    }
+                    else -> {
+                        OutlinedTextField(
+                            value = texts[f.key] ?: "",
+                            onValueChange = { texts = texts + (f.key to it) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+            PrimaryButton("SEND ANSWER", { submit() }, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+private fun defaultAnswer(f: OpencodeApi.FormField): Any? {
+    val d = f.defaultValue
+    return when {
+        d is JSONArray -> (0 until d.length()).map { d.optString(it) }
+        d is Boolean -> d
+        d is Number -> d.toString()
+        d is String -> d
+        f.type == "multiselect" -> emptyList<String>()
+        else -> null
     }
 }
 
@@ -959,7 +1237,11 @@ private fun MessageCard(m: OpencodeApi.Message) {
                 }
                 m.parts.forEach { PartView(it) }
                 if (m.error.isNotBlank()) {
-                    Text("error: ${m.error}", color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                    Text(
+                        "error: ${friendlyError(m.error)}",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 11.sp
+                    )
                 }
             }
         }
@@ -1028,20 +1310,41 @@ private fun PartView(p: OpencodeApi.Part) {
 
         "reasoning" -> {
             var open by remember { mutableStateOf(false) }
-            Column {
-                Text(
-                    if (open) "▾ reasoning" else "▸ reasoning",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { open = !open }
-                )
-                if (open) {
-                    Text(
-                        p.text,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontFamily = FontFamily.Monospace
-                    )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    Modifier
+                        .clickable { open = !open }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Thinking",
+                            fontSize = 10.sp,
+                            fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            if (open) "hide" else "show",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (open) {
+                        Spacer(Modifier.height(4.dp))
+                        SelectionContainer {
+                            Text(
+                                p.text,
+                                fontSize = 11.sp,
+                                fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1134,15 +1437,7 @@ private fun SessionRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    s.directory,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    "${s.id} · ${OpencodeApi.formatTime(s.updated)} · ${s.modelShort}",
+                    OpencodeApi.formatTime(s.updated) + " · " + s.modelShort,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
